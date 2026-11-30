@@ -28,7 +28,8 @@ export function useCursorCard() {
 /**
  * A hover card on a whole row (a building zPod's progress in the zPods List view): it opens under
  * the cursor after the app's hover delay, and stays shut while the cursor is on a part of the row
- * matching `holdOn` that opens a card of its own (the zPod's networks). Back on the rest of the row
+ * matching `holdOn` that opens a card of its own (the zPod's networks), or on any StatHint (footprint,
+ * status, age). Back on the rest of the row
  * it shows after the same delay as when entering it. Read from pointermove, so leaving the row from
  * that part keeps it shut while the card's close delay runs out.
  */
@@ -70,7 +71,7 @@ export function useRowHoverCard(holdOn: string) {
     trigger: () => ({
       onPointerMove: (e: PointerEvent<HTMLElement>) => {
         cursor.onPointerMove(e)
-        hold(!!(e.target as Element).closest(holdOn))
+        hold(!!(e.target as Element).closest(`${holdOn}, [data-stat-hint]`))
       },
     }),
   }

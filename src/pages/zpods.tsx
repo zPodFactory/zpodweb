@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router"
 import { useApi } from "@/hooks/use-api"
 import { usePolling } from "@/hooks/use-polling"
 import { useSort } from "@/hooks/use-sort"
+import { useZpodOldDays } from "@/hooks/use-zpod-old-days"
 import { useAuthStore } from "@/stores/auth-store"
 import { usePreferencesStore } from "@/stores/preferences-store"
 import { Card, CardContent } from "@/components/ui/card"
@@ -38,12 +39,17 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "sonner"
 import { IconTooltip } from "@/components/icon-tooltip"
 import { Plus, Info, Trash2, Settings2, KeyRound, Search, Rows3, LayoutList, ArrowUpNarrowWide, ArrowDownWideNarrow } from "lucide-react"
-import { cidrToVlanId } from "@/lib/network-utils"
-import type { Zpod, ZpodComponentView, ZpodNetwork, Profile, ProfileItem } from "@/types"
-import { ZpodDetails, ZpodListView } from "@/components/zpod-list-view"
+import type { Zpod, ZpodFootprint, Profile, ProfileItem } from "@/types"
+import { SELECTED_TILE, StatTile } from "@/components/stats/stat-tile"
+import { HintCard, StatHint } from "@/components/stats/stat-hint"
+import { heatScale } from "@/lib/heat"
+import { ageColor, ageDays, ageText } from "@/lib/age"
+import { ComponentChip, FootprintCell, ZpodDetails, ZpodListView, ZpodNetworksSummary } from "@/components/zpod-list-view"
+import { componentChips } from "@/lib/zpod-chips"
 import { useCursorCard, useRowHoverCard } from "@/hooks/use-cursor-card"
-import { EndpointLink, OwnerLinks, ProfileLink } from "@/components/entity-links"
-import { isZpodMaintainer, parentCidr, zpodBuildPct, zpodSetupStatus, zpodShowsProgress, zpodSubnets } from "@/lib/zpod-utils"
+import { EndpointLink, OwnerLinks, ProfileLink, ZpodLink } from "@/components/entity-links"
+import { HintTree } from "@/components/tree-trunk"
+import { isZpodMaintainer, zpodBuildPct, zpodSetupStatus, zpodShowsProgress } from "@/lib/zpod-utils"
 import { StatusBadge } from "@/components/status-badge"
 import { isInProgressStatus } from "@/lib/status-colors"
 import {
@@ -57,66 +63,20 @@ import { buildHoverRows, groupDeployedByUid } from "@/lib/build-progress"
 import { flattenProfileItems } from "@/lib/profile-utils"
 import { cn, copyToClipboard, formatDateTime } from "@/lib/utils"
 
-/** Group components by name and return "N x name" lines like the CLI */
-function groupComponents(components: ZpodComponentView[]): string[] {
-  const counts = new Map<string, number>()
-  for (const c of components) {
-    const name = c.component.component_name
-    counts.set(name, (counts.get(name) ?? 0) + 1)
-  }
-  return Array.from(counts.entries()).map(([name, count]) => `${count} x ${name}`)
-}
 
-function NetworkSubnets({ networks }: { networks: ZpodNetwork[] }) {
-  return (
-    <div className="ml-4 mt-1 space-y-1 border-l border-muted-foreground/25 pl-2 text-muted-foreground">
-      {networks.map((net, i) => {
-        const vlan = net.vlan_id ?? cidrToVlanId(net.cidr)
-        return (
-          <div key={net.id} className="flex items-center gap-1.5">
-            <span className="h-1 w-1 rounded-full bg-muted-foreground/50 shrink-0" />
-            {net.cidr}
-            {i === 0 ? (
-              <>
-                <Badge variant="outline" className="ml-1 text-xs px-1.5 py-0 uppercase">
-                  Native
-                </Badge>
-                <Badge variant="outline" className="text-xs px-1.5 py-0 uppercase border-[#a6e3a1]/40 text-[#a6e3a1]">
-                  Mgmt
-                </Badge>
-              </>
-            ) : (
-              <Badge variant="outline" className="ml-1 text-xs px-1.5 py-0 uppercase">
-                VLAN {vlan}
-              </Badge>
-            )}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
 
-function NetworkBlock({ networks: all }: { networks: ZpodNetwork[] }) {
-  const networks = zpodSubnets(all)
-  const summary = parentCidr(networks)
-  return (
-    <div>
-      <span>{summary}</span>
-      <NetworkSubnets networks={networks} />
-    </div>
-  )
-}
 
 // --- Column visibility ---
 
 /** All toggleable columns with their table config */
 const OPTIONAL_COLUMNS = [
-  { key: "profile",    label: "Profile / Components", sortKey: "profile",                      breakpoint: "hidden lg:table-cell" },
-  { key: "endpoint",   label: "Endpoint",   sortKey: "endpoint.name",                         breakpoint: "hidden 2xl:table-cell" },
+  { key: "profile",    label: "Profile",    sortKey: "profile",                               breakpoint: "hidden md:table-cell" },
+  { key: "components", label: "Components", sortKey: "components.length",                     breakpoint: "hidden lg:table-cell" },
   { key: "networks",   label: "Networks",   sortKey: "networks.0.cidr",                       breakpoint: "hidden xl:table-cell" },
-  { key: "owners",     label: "Owner(s)",   sortKey: "permissions.0.users.0.username",         breakpoint: "hidden 2xl:table-cell" },
-  { key: "created",    label: "Creation date", sortKey: "creation_date",                       breakpoint: "hidden 3xl:table-cell" },
+  { key: "footprint",  label: "Footprint",  sortKey: "fp_vcpu",                               breakpoint: "hidden lg:table-cell" },
+  { key: "age",        label: "Age",        sortKey: "age_days",                              breakpoint: "hidden md:table-cell" },
+  { key: "owners",     label: "Owner",      sortKey: "permissions.0.users.0.username",         breakpoint: "hidden xl:table-cell" },
+  { key: "endpoint",   label: "Endpoint",   sortKey: "endpoint.name",                         breakpoint: "hidden 3xl:table-cell" },
 ] as const
 
 type ColumnKey = (typeof OPTIONAL_COLUMNS)[number]["key"]
@@ -156,7 +116,8 @@ const SORT_FIELDS = [
   { key: "endpoint.name", label: "Endpoint" },
   { key: "networks.0.cidr", label: "Network" },
   { key: "permissions.0.users.0.username", label: "Owner" },
-  { key: "creation_date", label: "Creation date" },
+  { key: "fp_vcpu", label: "Footprint" },
+  { key: "age_days", label: "Age" },
 ] as const
 
 const VALID_STATUS_FILTERS = ["ACTIVE", "BUILDING", "FAILED"] as const
@@ -169,8 +130,32 @@ function parseStatusParam(value: string | null): StatusFilter {
   return "ALL"
 }
 
+/** A row of the list: the zPod with its footprint and age, flat so the columns sort on them */
+export type ZpodRow = Zpod & { fp: ZpodFootprint | null; fp_vcpu: number | null; fp_mem_host_mb: number | null; age_days: number }
+
+const gbOf = (mb: number) => `${Math.round(mb / 1024)} GB`
+
+function AgeCell({ zpod, days, oldDays }: { zpod: Zpod; days: number; oldDays: number }) {
+  return (
+    <StatHint
+      hint={
+        <div className="space-y-0.5 whitespace-nowrap py-0.5">
+          <div className="text-[10px] uppercase tracking-[0.06em] text-muted-foreground">Created</div>
+          <div className="font-medium tabular-nums text-foreground">{formatDateTime(zpod.creation_date)}</div>
+          <div className="text-[11px] text-muted-foreground">{days === 1 ? "1 day" : `${days} days`} ago</div>
+        </div>
+      }
+    >
+      <span className="tabular-nums font-medium" style={{ color: ageColor(days, oldDays) }}>
+        {ageText(days)}
+      </span>
+    </StatHint>
+  )
+}
+
 export function ZpodsPage() {
-  const { fetchZpods, fetchProfiles, fetchEndpoints, deleteZpod } = useApi()
+  const { fetchZpods, fetchProfiles, fetchEndpoints, deleteZpod, fetchZpodFootprint } = useApi()
+  const oldDays = useZpodOldDays()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuthStore()
@@ -182,12 +167,17 @@ export function ZpodsPage() {
   const [destroying, setDestroying] = useState(false)
   const [filter, setFilter] = useState("")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(() => parseStatusParam(searchParams.get("status")))
-  const [ownerFilter, setOwnerFilter] = useState(() => searchParams.get("owner") ?? "ALL")
+  const [ownerFilter, setOwnerFilter] = useState(
+    () => searchParams.get("owner") ?? (usePreferencesStore.getState().zpodsOwner === "mine" && user?.username ? user.username : "ALL"),
+  )
   // ?profile=, ?endpoint= and ?owner= (names), from the dashboard's breakdowns
   const [profileFilter, setProfileFilter] = useState(() => searchParams.get("profile") ?? "ALL")
   // Each endpoint's NSX T0, for the network diagram in a List row's hover card
   const [t0ByEndpoint, setT0ByEndpoint] = useState<Map<number, string>>(new Map())
   const [endpointFilter, setEndpointFilter] = useState(() => searchParams.get("endpoint") ?? "ALL")
+  const [footprint, setFootprint] = useState<Map<number, ZpodFootprint>>(new Map())
+  // read when the data is, so the ages stay pure in render
+  const [now, setNow] = useState(() => Date.now())
 
   // Sync the filters when URL search params change (e.g. header badge click while already on /zpods)
   useEffect(() => {
@@ -222,6 +212,26 @@ export function ZpodsPage() {
     Array.from(new Set(zpods.map((z) => z.endpoint?.name).filter(Boolean) as string[])).sort()
   , [zpods])
 
+  // every filter but the status one: what the status tiles count
+  const filteredExceptStatus = useMemo(() => {
+    return zpods.filter((z) => {
+      const q = filter.toLowerCase()
+      const matchesText = !q ||
+        z.name.toLowerCase().includes(q) ||
+        z.domain.toLowerCase().includes(q) ||
+        z.profile.toLowerCase().includes(q) ||
+        (z.endpoint?.name ?? "").toLowerCase().includes(q)
+      const matchesOwner =
+        ownerFilter === "ALL" ||
+        (z.permissions ?? []).some((p) =>
+          p.permission === "OWNER" && p.users.some((u) => u.username === ownerFilter)
+        )
+      const matchesProfile = profileFilter === "ALL" || z.profile === profileFilter
+      const matchesEndpoint = endpointFilter === "ALL" || z.endpoint?.name === endpointFilter
+      return matchesText && matchesOwner && matchesProfile && matchesEndpoint
+    })
+  }, [zpods, filter, ownerFilter, profileFilter, endpointFilter])
+
   const filtered = useMemo(() => {
     return zpods.filter((z) => {
       const q = filter.toLowerCase()
@@ -246,7 +256,32 @@ export function ZpodsPage() {
     })
   }, [zpods, filter, statusFilter, ownerFilter, profileFilter, endpointFilter])
 
-  const { sorted, sort, setSort, toggleSort } = useSort(filtered, "name")
+  const rows: ZpodRow[] = useMemo(
+    () =>
+      filtered.map((z) => {
+        const fp = footprint.get(z.id) ?? null
+        return { ...z, fp, fp_vcpu: fp?.vcpu ?? null, fp_mem_host_mb: fp?.mem_host_mb ?? null, age_days: ageDays(z.creation_date, now) }
+      }),
+    [filtered, footprint, now],
+  )
+  // footprint colour: vCPU, lighter to heavier across the rows shown
+  const heat = useMemo(() => {
+    const scale = heatScale(rows.map((r) => r.fp?.vcpu ?? null))
+    return (v: number) => scale(v)
+  }, [rows])
+  const statusCounts = {
+    ACTIVE: filteredExceptStatus.filter((z) => z.status === "ACTIVE").length,
+    BUILDING: filteredExceptStatus.filter((z) => isInProgressStatus(z.status)).length,
+    FAILED: filteredExceptStatus.filter((z) => z.status.endsWith("_FAILED")).length,
+  }
+  const totals = rows.reduce((a, r) => ({ vcpu: a.vcpu + (r.fp?.vcpu ?? 0), vmem: a.vmem + (r.fp?.vmem_mb ?? 0), host: a.host + (r.fp?.mem_host_mb ?? 0) }), { vcpu: 0, vmem: 0, host: 0 })
+  const setStatus = (s: StatusFilter) => {
+    setStatusFilter(s)
+    if (s === "ALL") setSearchParams({}, { replace: true })
+    else setSearchParams({ status: s }, { replace: true })
+  }
+
+  const { sorted, sort, setSort, toggleSort } = useSort(rows, "name")
   // Opens in the default view from Preferences; the toggle switches for this visit only
   const defaultView = usePreferencesStore((s) => s.zpodsView)
   const [view, setView] = useState(defaultView)
@@ -263,7 +298,9 @@ export function ZpodsPage() {
     endpoint: true,
     networks: true,
     owners: true,
-    created: false,
+    footprint: true,
+    age: true,
+    components: true,
   }), [])
 
   const [columns, setColumns] = useState<Record<ColumnKey, boolean>>(columnDefaults)
@@ -295,8 +332,12 @@ export function ZpodsPage() {
   const visibleCount = 2 + Object.values(columns).filter(Boolean).length // Name + Actions/Status are always shown; + toggled cols
 
   const loadZpods = useCallback(() => {
-    fetchZpods().then(setZpods).catch(() => {})
-  }, [fetchZpods])
+    fetchZpods().then((z) => {
+      setZpods(z)
+      setNow(Date.now())
+    }).catch(() => {})
+    fetchZpodFootprint().then((f) => setFootprint(new Map(f.map((x) => [x.zpod_id, x])))).catch(() => {})
+  }, [fetchZpods, fetchZpodFootprint])
 
   const loadProfiles = useCallback(() => {
     fetchProfiles().then(setProfiles).catch(() => {})
@@ -312,7 +353,8 @@ export function ZpodsPage() {
       })
       .catch(() => toast.error("Failed to fetch zpods"))
       .finally(() => setLoading(false))
-  }, [fetchZpods, fetchProfiles, fetchEndpoints])
+    fetchZpodFootprint().then((f) => setFootprint(new Map(f.map((x) => [x.zpod_id, x])))).catch(() => {})
+  }, [fetchZpods, fetchProfiles, fetchEndpoints, fetchZpodFootprint])
 
   const loadAll = useCallback(() => {
     loadZpods()
@@ -379,6 +421,15 @@ export function ZpodsPage() {
           <Badge variant="outline">{sorted.length === zpods.length ? `${zpods.length} total` : `${sorted.length} / ${zpods.length}`}</Badge>
         </div>
         <div className="flex items-center gap-2">
+        <div className="relative w-64">
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Filter zpods..."
+            className="pl-8"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </div>
           <div className="flex rounded-md border p-0.5" role="group" aria-label="View">
             {VIEWS.map(({ id, label, icon: Icon }) => (
               <IconTooltip key={id} label={`${label} view`}>
@@ -426,36 +477,67 @@ export function ZpodsPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative max-w-sm flex-1 min-w-[200px]">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Filter zpods..."
-            className="pl-8"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-        </div>
-        <div className="flex border">
-          {(["ACTIVE", "BUILDING", "FAILED", "ALL"] as const).map((s) => (
-            <Button
-              key={s}
-              size="sm"
-              variant={statusFilter === s ? "default" : "ghost"}
-              className="text-xs"
-              onClick={() => {
-                setStatusFilter(s)
-                if (s === "ALL") {
-                  setSearchParams({}, { replace: true })
-                } else {
-                  setSearchParams({ status: s }, { replace: true })
-                }
+      {/* Status tiles filter the list (?status=); the totals follow every filter */}
+      <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        {(
+          [
+            ["ACTIVE", "Active", "#a6e3a1"],
+            ["BUILDING", "In progress", "#89b4fa"],
+            ["FAILED", "Failed", "#f38ba8"],
+          ] as const
+        ).map(([key, label, color]) => {
+          const these = filteredExceptStatus.filter((z) =>
+            key === "ACTIVE" ? z.status === "ACTIVE" : key === "BUILDING" ? isInProgressStatus(z.status) : z.status.endsWith("_FAILED"),
+          )
+          return (
+            <StatTile
+              key={key}
+              label={label}
+              color={color}
+              value={statusCounts[key]}
+              caption={statusFilter === key ? "filtering · click to show all" : "click to filter"}
+              onClick={() => setStatus(statusFilter === key ? "ALL" : key)}
+              className={cn(statusFilter === key && SELECTED_TILE)}
+              bar={{
+                value: these.length,
+                of: Math.max(1, filteredExceptStatus.length),
+                hint: (
+                  <HintTree
+                    title={`${label} · ${these.length} of ${filteredExceptStatus.length}`}
+                    items={these.slice(0, 12).map((z) => ({ key: String(z.id), label: <ZpodLink zpod={z} />, value: <span className="font-normal text-muted-foreground">{z.profile}</span>, color }))}
+                  />
+                ),
               }}
-            >
-              {s === "FAILED" ? "Failed" : s === "BUILDING" ? "In Progress" : s === "ACTIVE" ? "Active" : "All"}
-            </Button>
-          ))}
-        </div>
+            />
+          )
+        })}
+        <StatTile
+          label="vCPU allocated"
+          color="#cba6f7"
+          value={totals.vcpu}
+          caption={`powered on, ${rows.length} zPod${rows.length === 1 ? "" : "s"} shown`}
+          hint={
+            <HintTree
+              title="vCPU per zPod"
+              items={[...rows]
+                .filter((r) => r.fp)
+                .sort((a, b) => (b.fp?.vcpu ?? 0) - (a.fp?.vcpu ?? 0))
+                .slice(0, 12)
+                .map((r) => ({ key: String(r.id), label: <ZpodLink zpod={r} />, value: <span style={{ color: heat(r.fp!.vcpu) }}>{r.fp!.vcpu} vCPU</span> }))}
+            />
+          }
+        />
+        <StatTile
+          label="Memory"
+          color="#94e2d5"
+          value={Math.round(totals.vmem / 1024)}
+          unit="GB"
+          caption={`${Math.round(totals.host / 1024)} GB consumed on the hosts`}
+          bar={{ value: totals.host, of: totals.vmem || 1, hint: <HintCard title="Memory, zPods shown" rows={[{ label: "allocated", value: gbOf(totals.vmem) }, { label: "consumed on the hosts", value: gbOf(totals.host), color: "#94e2d5" }]} /> }}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {listFilters.map((f) =>
             f.options.length > 1 ? (
@@ -536,6 +618,8 @@ export function ZpodsPage() {
             onCopyPassword={handleCopyPassword}
             onDestroy={setDestroyTarget}
             columns={columns}
+            heat={heat}
+            oldDays={oldDays}
           />
         )
       ) : (
@@ -549,11 +633,12 @@ export function ZpodsPage() {
             <Table
               // Tighter cells than the default (px-3, not p-4 all round), as on the Components page;
               // the cells with their own padding (actions, the progress bar) keep it with !
-              className="[&_td]:px-3 [&_th]:px-3"
+              className="text-[13px] [&_td]:px-3 [&_td]:py-2.5 [&_td]:align-middle [&_th]:h-10 [&_th]:px-3 [&_th]:text-xs [&_th]:font-medium"
             >
               <TableHeader>
                 <TableRow>
-                  <SortableHead label="Name / Domain" sortKey="name" sort={sort} onToggle={toggleSort} className="whitespace-nowrap" />
+                  <SortableHead label="zPod" sortKey="name" sort={sort} onToggle={toggleSort} className="whitespace-nowrap" />
+                  <SortableHead label="Status" sortKey="status" sort={sort} onToggle={toggleSort} className="whitespace-nowrap" />
                   {OPTIONAL_COLUMNS.map((col) => {
                     if (!columns[col.key]) return null
                     return (
@@ -563,17 +648,15 @@ export function ZpodsPage() {
                         sortKey={col.sortKey}
                         sort={sort}
                         onToggle={toggleSort}
-                        className={cn("whitespace-nowrap", col.breakpoint)}
+                        className={cn("whitespace-nowrap", col.breakpoint, (col.key === "footprint" || col.key === "age") && "text-[#cba6f7]")}
                       />
                     )
                   })}
-                  <SortableHead label="Status" sortKey="status" sort={sort} onToggle={toggleSort} className="whitespace-nowrap w-px text-center" />
                   <TableHead className="whitespace-nowrap w-px text-right !pl-0 !pr-2.5">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {sorted.map((zpod) => {
-                  const componentGroups = groupComponents(zpod.components ?? [])
                   const totalFromProfile = profileComponentCounts.get(zpod.profile) ?? 0
                   const showProgress = zpodShowsProgress(zpod, totalFromProfile)
                   const pct = zpodBuildPct(zpod, totalFromProfile)
@@ -588,47 +671,57 @@ export function ZpodsPage() {
                       <TableRow className={showProgress ? "border-b-0" : ""}>
                         <TableCell className="whitespace-nowrap">
                           <button
-                            className="font-medium text-primary hover:underline text-left"
+                            className="font-semibold text-[#89b4fa] hover:underline text-left"
                             onClick={() => navigate(`/zpods/${zpod.id}`)}
                           >
                             {zpod.name}
                           </button>
-                          <div className="text-muted-foreground mt-0.5">
+                          <div className="font-mono text-[11px] text-[#7f849c]">
                             {zpod.domain}
                           </div>
                         </TableCell>
 
+                        <TableCell className="whitespace-nowrap">
+                          <StatHint
+                            hint={
+                              <HintCard
+                                title={zpod.status}
+                                rows={[
+                                  { label: "since", value: zpod.last_modified_date ? formatDateTime(zpod.last_modified_date) : "—" },
+                                  { label: "created", value: formatDateTime(zpod.creation_date) },
+                                  ...(zpod.status.endsWith("_FAILED") ? [{ label: "", value: "Activity tab: the failed step and its error" }] : []),
+                                ]}
+                              />
+                            }
+                          >
+                            <StatusBadge status={zpod.status} />
+                          </StatHint>
+                        </TableCell>
                         {columns.profile && (
-                          <TableCell className="hidden lg:table-cell whitespace-nowrap">
-                            <ProfileLink name={zpod.profile} className="font-medium" />
-                            {componentGroups.length > 0 && (
-                              <div className="ml-4 mt-1 space-y-1 border-l border-muted-foreground/25 pl-2 text-muted-foreground">
-                                {componentGroups.map((line) => (
-                                  <div key={line} className="flex items-center gap-1.5">
-                                    <span className="h-1 w-1 rounded-full bg-muted-foreground/50 shrink-0" />
-                                    {line}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
+                          <TableCell className="hidden md:table-cell whitespace-nowrap">
+                            <ProfileLink name={zpod.profile} />
                           </TableCell>
                         )}
 
-                        {columns.endpoint && (
-                          <TableCell className="hidden 2xl:table-cell whitespace-nowrap">
-                            <EndpointLink endpoint={zpod.endpoint} />
+                        {columns.components && (
+                          <TableCell className="hidden lg:table-cell">
+                            <div className="flex max-w-[260px] flex-wrap gap-1">
+                              {componentChips(zpod, profileStepsMap.get(zpod.profile) ?? []).map((chip) => (
+                                <ComponentChip key={chip.uid} chip={chip} building={isInProgressStatus(zpod.status)} />
+                              ))}
+                            </div>
                           </TableCell>
                         )}
 
                         {columns.networks && (
-                          <TableCell className="hidden xl:table-cell whitespace-nowrap font-mono">
+                          <TableCell className="hidden xl:table-cell whitespace-nowrap text-xs text-muted-foreground">
                             {zpod.networks?.length ? (
                               // The card hangs off a box inside the cell: as a child of the row,
                               // its wrapper would count as a cell and shift the columns
                               <HoverCard onOpenChange={netCard.onOpenChange}>
                                 <HoverCardTrigger asChild onPointerMove={netCard.onPointerMove}>
-                                  <div data-zpod-networks className="cursor-default">
-                                    <NetworkBlock networks={zpod.networks} />
+                                  <div data-zpod-networks className="flex cursor-default flex-col gap-1">
+                                    <ZpodNetworksSummary zpod={zpod} />
                                   </div>
                                 </HoverCardTrigger>
                                 <ZpodDetails
@@ -643,28 +736,37 @@ export function ZpodsPage() {
                           </TableCell>
                         )}
 
+                        {columns.footprint && (
+                          <TableCell className="hidden lg:table-cell whitespace-nowrap">
+                            <FootprintCell fp={zpod.fp} heat={heat} />
+                          </TableCell>
+                        )}
+
+                        {columns.age && (
+                          <TableCell className="hidden md:table-cell whitespace-nowrap">
+                            <AgeCell zpod={zpod} days={zpod.age_days} oldDays={oldDays} />
+                          </TableCell>
+                        )}
+
                         {columns.owners && (
-                          <TableCell className="hidden 2xl:table-cell whitespace-nowrap">
+                          <TableCell className="hidden xl:table-cell whitespace-nowrap">
                             <OwnerLinks zpod={zpod} />
                           </TableCell>
                         )}
 
-                        {columns.created && (
-                          <TableCell className="hidden 3xl:table-cell whitespace-nowrap tabular-nums">
-                            {formatDateTime(zpod.creation_date)}
+                        {columns.endpoint && (
+                          <TableCell className="hidden 3xl:table-cell whitespace-nowrap">
+                            <EndpointLink endpoint={zpod.endpoint} />
                           </TableCell>
                         )}
 
-                        <TableCell className="whitespace-nowrap text-center">
-                          <StatusBadge status={zpod.status} />
-                        </TableCell>
                         <TableCell className="text-right !pl-0 !pr-2.5">
                           <div className="flex items-center gap-1">
                             <IconTooltip label="Copy password">
                               <Button
-                                variant="outline"
+                                variant="ghost"
                                 size="icon"
-                                className="h-7 w-7"
+                                className="h-7 w-7 text-[#a6adc8]"
                                 onClick={() => handleCopyPassword(zpod)}
                               >
                                 <KeyRound className="h-3.5 w-3.5" />
@@ -672,20 +774,20 @@ export function ZpodsPage() {
                             </IconTooltip>
                             <IconTooltip label="View details">
                               <Button
-                                variant="outline"
+                                variant="ghost"
                                 size="icon"
-                                className="h-7 w-7"
+                                className="h-7 w-7 text-[#a6adc8]"
                                 onClick={() => navigate(`/zpods/${zpod.id}`)}
                               >
-                                <Info className="h-3.5 w-3.5" />
+                                <Info className="h-3.5 w-3.5 text-[#89b4fa]" />
                               </Button>
                             </IconTooltip>
                             {isZpodMaintainer(zpod, user) && (
                               <IconTooltip label="Destroy">
                                 <Button
-                                  variant="outline"
+                                  variant="ghost"
                                   size="icon"
-                                  className="h-7 w-7 text-destructive hover:text-destructive"
+                                  className="h-7 w-7 text-[#f38ba8] hover:text-[#f38ba8]"
                                   onClick={() => setDestroyTarget(zpod)}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />

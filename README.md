@@ -21,6 +21,7 @@ zpodweb connects to the zPodFactory API (`zpodapi`) and provides a visual interf
 - **Component Browser** — searchable, filterable, and sortable component catalog with upload support
 - **Library Management** — manage component libraries with enable/disable and sync controls
 - **Profile Viewer** — inspect deployment profiles and their component definitions
+- **Profile Marketplace** — browse the public [zPodProfiles](https://github.com/zPodFactory/zPodProfiles) catalog as a gallery (search, categories, tags, sorting), see each profile's topology and description, and import it once its components are active: the ones the factory can download are enabled in one click, the others are flagged for upload
 - **Factory Settings** — view and manage global zPodFactory configuration
 - **Multi-Target Support** — connect to multiple zPodFactory instances, with auto-connect when a single target is saved
 - **Dark Theme** — Catppuccin Mocha color scheme with full dark mode support
@@ -191,6 +192,8 @@ docker compose up -d --build
 | `ZPODWEB_DEFAULT_ZPODFACTORY_API_URL` | `http://172.16.0.10:8000` | Default zpodapi URL pre-filled in the login form |
 | `ZPODWEB_DEFAULT_ZPODFACTORY_API_TOKEN` | `your-api-token-here` | Default zpodapi access token pre-filled in the login form |
 | `ZPODWEB_DEFAULT_UI_PORT` | `8500` | Port to expose zpodweb on (dev server and Docker) |
+| `ZPODWEB_PREFECT_UI_URL` | _(unset)_ | The Prefect UI of the zPodFactory engine (its published `ZPODENGINE_HOSTPORT`, e.g. `http://172.16.0.10:8060`). Superadmins get Prefect links (Metrics › Engine, each operation in a zPod's Activity, failed deploys). Unset: the URL the connected factory reports in `/stats/about`, so an upgraded install needs nothing; no links when neither. Read at build time, so rebuild after changing it. |
+| `ZPODWEB_PROFILE_MARKETPLACE_URL` | `https://raw.githubusercontent.com/zPodFactory/zPodProfiles/main/` | Profile marketplace catalog (the folder holding `index.json`); a browser can override it from the marketplace's Catalog source |
 
 ## API Connection
 

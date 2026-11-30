@@ -12,12 +12,21 @@ export function EndpointLink({ endpoint, className }: { endpoint: Endpoint | nul
   if (!endpoint) return <span className={className}>—</span>
   return (
     <Link
-      to={`/endpoints?endpoint=${endpoint.id}`}
+      to={`/endpoints/${endpoint.id}`}
       className={cn(LINK, className)}
-      title={`Show ${endpoint.name} on the Endpoints page`}
+      aria-label={`Show ${endpoint.name} on the Endpoints page`}
       onClick={(e) => e.stopPropagation()}
     >
       {endpoint.name}
+    </Link>
+  )
+}
+
+/** A zPod's name, opening its page */
+export function ZpodLink({ zpod, className }: { zpod: { id: number; name: string }; className?: string }) {
+  return (
+    <Link to={`/zpods/${zpod.id}`} className={cn(LINK, className)} aria-label={`Open zPod ${zpod.name}`} onClick={(e) => e.stopPropagation()}>
+      {zpod.name}
     </Link>
   )
 }
@@ -28,7 +37,7 @@ export function ProfileLink({ name, className }: { name: string; className?: str
     <Link
       to={`/profiles?profile=${encodeURIComponent(name)}`}
       className={cn(LINK, className)}
-      title={`Show ${name} on the Profiles page`}
+      aria-label={`Show ${name} on the Profiles page`}
       onClick={(e) => e.stopPropagation()}
     >
       {name}
@@ -46,9 +55,9 @@ export function OwnerLinks({ zpod, className }: { zpod: Zpod; className?: string
         <Fragment key={u.id}>
           {i > 0 && ", "}
           <Link
-            to={`/users?user=${u.id}`}
+            to={`/access?tab=users&user=${u.id}`}
             className={LINK}
-            title={`Show ${u.username} on the Users page`}
+            aria-label={`Show ${u.username} on the Users page`}
             onClick={(e) => e.stopPropagation()}
           >
             {u.username}

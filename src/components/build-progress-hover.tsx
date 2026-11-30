@@ -12,7 +12,7 @@ export function ZpodSetupRow({ status }: { status: string }) {
   return (
     <div
       className="flex min-h-[28px] items-center text-sm"
-      title="Before any component: the zPod's DNS, its NSX networking (T1 and segment) and its vSphere vApp"
+      data-hint="Before any component: the zPod's DNS, its NSX networking (T1 and segment) and its vSphere vApp"
     >
       <TreeTrunk first />
       <TreeConnector />
@@ -51,7 +51,7 @@ export function BuildProgressHoverContent({
 }: BuildProgressHoverContentProps) {
   return (
     <HoverCardContent
-      className="w-auto min-w-[280px] px-4 py-3 bg-[#181825] border-[#313244]"
+      className="min-w-[280px] px-4 py-3 bg-[#11111b] border-[#45475a]"
       side={side}
       align={align}
       alignOffset={alignOffset}

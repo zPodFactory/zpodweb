@@ -1,4 +1,6 @@
 import { isInProgressStatus } from "@/lib/status-colors"
+import { formatDateTime, tzOption } from "@/lib/utils"
+import { usePreferencesStore } from "@/stores/preferences-store"
 import type { User, Zpod, ZpodNetwork } from "@/types"
 
 /** The OWNER users of a zPod, once each, for links to the Users page */
@@ -96,13 +98,14 @@ export function zpodShowsProgress(zpod: Zpod, profileTotal: number): boolean {
 
 /** "just now", "12m ago", "5h ago", "3d ago", then the date */
 export function timeAgo(date: string): string {
+  if (usePreferencesStore.getState().timeStyle === "absolute") return formatDateTime(date)
   const utc = date.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(date) ? date : `${date}Z`
   const secs = Math.max(0, (Date.now() - new Date(utc).getTime()) / 1000)
   if (secs < 60) return "just now"
   if (secs < 3600) return `${Math.floor(secs / 60)}m ago`
   if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`
   if (secs < 86400 * 30) return `${Math.floor(secs / 86400)}d ago`
-  return new Date(utc).toLocaleDateString()
+  return new Date(utc).toLocaleDateString(undefined, tzOption())
 }
 
 /** A zPod being built: its profile still has components to deploy (DELETING is in progress too,

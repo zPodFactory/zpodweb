@@ -6,14 +6,15 @@ import { ZpodsPage } from "@/pages/zpods"
 import { ComponentsPage } from "@/pages/components"
 import { LibrariesPage } from "@/pages/libraries"
 import { ProfilesPage } from "@/pages/profiles"
-import { EndpointsPage } from "@/pages/endpoints"
+import { EndpointDetailPage, EndpointsPage } from "@/pages/endpoints"
+import { ProfileMarketplacePage } from "@/pages/profile-marketplace"
 import { FactoryPage } from "@/pages/factory"
+import { MetricsPage } from "@/pages/metrics"
 import { ZpodDetailPage } from "@/pages/zpod-detail"
 import { SettingsPage } from "@/pages/settings"
-import { UsersPage } from "@/pages/users"
-import { GroupsPage } from "@/pages/groups"
+import { GroupsPage, AccessRedirect } from "@/pages/groups"
 import { AboutPage } from "@/pages/about"
-import { AuthGuard } from "@/components/auth-guard"
+import { AuthGuard, SuperadminOnly } from "@/components/auth-guard"
 
 export const router = createBrowserRouter([
   {
@@ -34,10 +35,14 @@ export const router = createBrowserRouter([
       { path: "components", element: <ComponentsPage /> },
       { path: "libraries", element: <LibrariesPage /> },
       { path: "profiles", element: <ProfilesPage /> },
+      { path: "profiles/marketplace", element: <ProfileMarketplacePage /> },
       { path: "endpoints", element: <EndpointsPage /> },
-      { path: "factory", element: <FactoryPage /> },
-      { path: "users", element: <UsersPage /> },
-      { path: "groups", element: <GroupsPage /> },
+      { path: "endpoints/:id", element: <EndpointDetailPage /> },
+      { path: "factory", element: <SuperadminOnly><FactoryPage /></SuperadminOnly> },
+      { path: "metrics", element: <MetricsPage /> },
+      { path: "users", element: <AccessRedirect tab="users" /> },
+      { path: "access", element: <GroupsPage /> },
+      { path: "groups", element: <AccessRedirect tab="groups" /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "about", element: <AboutPage /> },
     ],

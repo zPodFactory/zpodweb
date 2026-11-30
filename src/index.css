@@ -140,3 +140,17 @@
 @media (prefers-reduced-motion: reduce) {
   .status-stripes { animation: none; }
 }
+
+/* Themed checkbox (components/ui/checkbox.tsx): the check mark when on */
+.zp-check:checked {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3.5 8.5l3 3 6-7' fill='none' stroke='%231e1e2e' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* Recharts makes a chart focusable (keyboard navigation): a mouse click on its background
+   focused it and drew the browser's outline. Keep the outline for the keyboard only. */
+.recharts-wrapper :focus:not(:focus-visible),
+.recharts-wrapper:focus:not(:focus-visible) {
+  outline: none;
+}

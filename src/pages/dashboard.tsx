@@ -1,42 +1,41 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router"
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import {
   Activity,
   AlertTriangle,
-  ArrowRight,
-  Clock,
   Hammer,
-  Layers,
   Server,
 } from "lucide-react"
 import { toast } from "sonner"
 import { useApi } from "@/hooks/use-api"
 import { usePolling } from "@/hooks/use-polling"
-import { useCursorCard, useRowHoverCard } from "@/hooks/use-cursor-card"
+import { useRowHoverCard } from "@/hooks/use-cursor-card"
+import { useZpodOldDays } from "@/hooks/use-zpod-old-days"
 import { HOVER_CARD_DELAY } from "@/lib/hover"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Progress } from "@/components/ui/progress"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 import { StatusBadge } from "@/components/status-badge"
 import { TreeConnector, TreeTrunk } from "@/components/tree-trunk"
 import { BuildProgressHoverContent } from "@/components/build-progress-hover"
-import { EndpointLink, OwnerLinks, ProfileLink } from "@/components/entity-links"
-import { ZpodDetails } from "@/components/zpod-list-view"
+import { OwnerLinks, ProfileLink } from "@/components/entity-links"
 import { buildHoverRows, groupDeployedByUid } from "@/lib/build-progress"
 import { flattenProfileItems } from "@/lib/profile-utils"
 import { extractComponentType } from "@/lib/component-colors"
-import { isInProgressStatus, statusHex } from "@/lib/status-colors"
-import { parentCidr, timeAgo, zpodBuildPct, zpodSetupStatus, zpodShowsProgress, zpodSubnets } from "@/lib/zpod-utils"
+import { isInProgressStatus } from "@/lib/status-colors"
+import { timeAgo, zpodBuildPct, zpodSetupStatus, zpodShowsProgress } from "@/lib/zpod-utils"
 import { cn, formatDateTime } from "@/lib/utils"
-import type { Profile, ProfileItem, Zpod } from "@/types"
+import type { AttentionItem, EndpointSummary, Profile, ProfileItem, Zpod, ZpodFootprint } from "@/types"
+import { useAuthStore } from "@/stores/auth-store"
+import { Meter } from "@/components/stats/meter"
+import { StatTile as SharedTile } from "@/components/stats/stat-tile"
+import { HintCard, StatHint } from "@/components/stats/stat-hint"
+import { heatScale, profileColor } from "@/lib/heat"
+import { formatGb } from "@/lib/stats"
+import { ageColor, ageDays } from "@/lib/age"
 
-const BAR_PALETTE = [
-  "#89b4fa", "#f5c2e7", "#a6e3a1", "#fab387", "#f38ba8", "#cba6f7", "#94e2d5",
-  "#f9e2af", "#74c7ec", "#b4befe", "#eba0ac", "#89dceb", "#f2cdcd", "#f5e0dc",
-]
 
 /** How many recent zPods the dashboard lists */
 const RECENT = 10
@@ -77,7 +76,7 @@ function ZpodTree({ zpods }: { zpods: Zpod[] }) {
   )
 }
 
-const CARD_SURFACE = "border-[#313244] bg-[#181825] shadow-lg shadow-black/30"
+const CARD_SURFACE = "border-[#45475a] bg-[#11111b] shadow-lg shadow-black/30"
 
 /** The header and tree of a hover card or tooltip listing zPods */
 function ZpodTreeCard({ title, zpods, hint }: { title: string; zpods: Zpod[]; hint?: string }) {
@@ -147,46 +146,6 @@ interface Stat {
   busy?: boolean
 }
 
-/** A count opening the zPods page on that status; its zPods on hover */
-function StatTile({ stat }: { stat: Stat }) {
-  const Icon = stat.icon
-  return (
-    <HoverCard>
-      <HoverCardTrigger asChild>
-        <Link
-          to={stat.to}
-          className="group relative block overflow-hidden rounded-lg border bg-card transition-colors hover:border-[#89b4fa]/40 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <div
-            className={cn("absolute inset-x-0 top-0 h-1", stat.busy && "status-stripes")}
-            style={{ backgroundColor: stat.value > 0 ? stat.accent : "#45475a" }}
-          />
-          <div className="flex items-center gap-4 p-4">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md"
-              style={{ backgroundColor: `${stat.accent}1a`, color: stat.accent }}
-            >
-              <Icon className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-2xl font-bold tabular-nums">{stat.value}</p>
-              <p className="text-xs text-muted-foreground">{stat.label}</p>
-            </div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-          </div>
-          <p className="truncate border-t px-4 py-1.5 text-[11px] text-muted-foreground">{stat.caption}</p>
-        </Link>
-      </HoverCardTrigger>
-      <HoverCardContent side="bottom" align="start" className={cn("w-auto min-w-[280px] px-4 py-3", CARD_SURFACE)}>
-        <ZpodTreeCard
-          title={stat.label}
-          zpods={stat.zpods}
-          hint={stat.zpods.length ? "Click to list them on the zPods page" : "None right now"}
-        />
-      </HoverCardContent>
-    </HoverCard>
-  )
-}
 
 interface Breakdown {
   key: string
@@ -239,7 +198,7 @@ function BreakdownCard({
                 </div>
               </Link>
             </HoverCardTrigger>
-            <HoverCardContent side="left" align="start" className={cn("w-auto min-w-[280px] px-4 py-3", CARD_SURFACE)}>
+            <HoverCardContent side="left" align="start" className={cn("min-w-[280px] px-4 py-3", CARD_SURFACE)}>
               <ZpodTreeCard title={item.label} zpods={item.zpods} hint="Click to list them on the zPods page" />
             </HoverCardContent>
           </HoverCard>
@@ -249,84 +208,137 @@ function BreakdownCard({
   )
 }
 
-/** A zPod's endpoint T0, for the summary card's network diagram */
-function t0Of(z: Zpod, t0ByEndpoint: Map<number, string>) {
-  return z.endpoint ? t0ByEndpoint.get(z.endpoint.id) : undefined
+
+
+const SEVERITY_COLOR = { critical: "#f38ba8", warning: "#f9e2af", info: "#89b4fa" } as const
+const KIND_LABEL: Record<string, string> = {
+  deploy_failed: "Deploy failed",
+  zpod_failed: "zPod failed",
+  components_down: "Components down",
+  zpod_old: "Old zPod",
+  download_failed: "Download failed",
+  profile_not_ready: "Profile not ready",
+  endpoint_down: "Endpoint health",
+  endpoint_partial: "Endpoint partly read",
+  reboot_pending: "Factory",
+}
+const LINK_LABEL: Record<string, string> = {
+  deploy_failed: "Activity",
+  zpod_failed: "Activity",
+  components_down: "zPod",
+  zpod_old: "zPod",
+  download_failed: "Components",
+  profile_not_ready: "Profiles",
+  endpoint_down: "Endpoint",
+  endpoint_partial: "Endpoint",
+  reboot_pending: "Factory",
 }
 
-/** Shown only when something needs looking at: failed zPods, and active ones with components
- *  down, each opening its zPod (its summary on hover) */
-function AttentionStrip({ zpods, t0ByEndpoint }: { zpods: Zpod[]; t0ByEndpoint: Map<number, string> }) {
-  const card = useCursorCard()
-  const rows = [
-    ...zpods.filter(isFailed).map((z) => ({ z, why: z.status.replace(/_/g, " ").toLowerCase() })),
-    ...zpods
-      .filter((z) => z.status === "ACTIVE" && downComponents(z).length > 0)
-      .map((z) => {
-        const down = downComponents(z)
-        const names = down.slice(0, 3).map((c) => c.hostname ?? extractComponentType(c.component.component_uid))
-        return {
-          z,
-          why: `${down.length} component${down.length !== 1 ? "s" : ""} down: ${names.join(", ")}${down.length > 3 ? "…" : ""}`,
-        }
-      }),
-  ]
-  if (!rows.length) return null
+/** Superadmins: what the other pages flag, critical first; failures dismissable as on Metrics */
+function AttentionInbox({ items, onChanged }: { items: AttentionItem[]; onChanged: () => void }) {
+  const { dismissEngineFailure, dismissLibraryFailure } = useApi()
+  const superadmin = !!useAuthStore((st) => st.user?.superadmin)
+  const [showAll, setShowAll] = useState(false)
+  const shown = showAll ? items : items.slice(0, 8)
+  const dismiss = async (i: AttentionItem) => {
+    try {
+      if (i.kind === "deploy_failed") await dismissEngineFailure(i.dismiss_key!)
+      else await dismissLibraryFailure(i.dismiss_key!)
+      toast.success("Dismissed", { description: i.kind === "deploy_failed" ? "It shows again only if it fails again." : "Component disabled; enable it to retry the download." })
+      onChanged()
+    } catch {
+      toast.error("Could not dismiss")
+    }
+  }
+  if (!items.length) return null
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#f38ba8]/40 bg-[#f38ba8]/5 px-4 py-2.5">
-      <span className="flex items-center gap-2 text-sm font-medium text-[#f38ba8]">
-        <AlertTriangle className="h-4 w-4" />
-        Needs attention
-      </span>
-      {rows.map(({ z, why }) => (
-        <HoverCard key={z.id} onOpenChange={card.onOpenChange}>
-          <HoverCardTrigger asChild onPointerMove={card.onPointerMove}>
-            <Link
-              to={`/zpods/${z.id}`}
-              className="flex items-center gap-2 rounded-md border bg-card px-2 py-1 text-xs transition-colors hover:border-[#89b4fa]/40 hover:bg-muted/40"
-            >
-              <span className="h-3 w-1 shrink-0 rounded-full" style={{ backgroundColor: statusHex(z.status) }} />
-              <span className="font-medium text-primary">{z.name}</span>
-              <span className="text-muted-foreground">{why}</span>
-            </Link>
-          </HoverCardTrigger>
-          <ZpodDetails zpod={z} t0={t0Of(z, t0ByEndpoint)} alignOffset={card.alignOffset} />
-        </HoverCard>
-      ))}
-    </div>
-  )
-}
-
-/** A Recent zPods row's networks, as in the zPods List view: the zPod's /24, then the user
- *  networks it routes globally; each opens the zPod's Networks table with it outlined */
-function RecentNetworks({ zpod }: { zpod: Zpod }) {
-  const subnets = zpodSubnets(zpod.networks ?? [])
-  const globalUserNets = (zpod.networks ?? []).filter((n) => n.kind === "user" && n.routing === "GLOBAL")
-  if (!subnets.length) return <span className="text-muted-foreground">—</span>
-  const link = (cidr: string, title: string) => (
-    <Link
-      key={cidr}
-      to={`/zpods/${zpod.id}?network=${encodeURIComponent(cidr)}`}
-      // leading-5: the row's other text's line height, so the first line sits level with theirs
-      className="block whitespace-nowrap font-mono text-xs leading-5 underline-offset-2 hover:underline"
-      title={title}
-    >
-      {cidr}
-    </Link>
-  )
-  return (
-    <div>
-      <span className="text-[#b4befe]">
-        {link(parentCidr(subnets), `Show ${zpod.name}'s subnets in its Networks table (${subnets.map((n) => n.cidr).join(", ")})`)}
-      </span>
-      {globalUserNets.map((n) => (
-        <span key={n.cidr} className="text-[#94e2d5]">
-          {link(n.cidr, `${n.name}: a user network routed globally${n.vlan_id ? `, VLAN ${n.vlan_id}` : ""}`)}
+    <Card>
+      <CardHeader className="flex-row items-baseline justify-between space-y-0 pb-3">
+        <CardTitle className="text-base">
+          Needs attention <span className="text-xs font-normal text-muted-foreground">{items.length} items</span>
+        </CardTitle>
+        <span className="text-[11px] text-muted-foreground">
+          all sources · dismiss superadmin only
+          {items.length > 8 && (
+            <button type="button" className="ml-3 text-[#89b4fa] hover:underline" onClick={() => setShowAll(!showAll)}>
+              {showAll ? "show fewer" : `show all ${items.length}`}
+            </button>
+          )}
         </span>
-      ))}
-    </div>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {shown.map((i) => (
+          <div key={`${i.kind}:${i.title}:${i.dismiss_key ?? ""}`} className="grid grid-cols-[1rem_10rem_minmax(0,1fr)_auto_1.5rem] items-center gap-2 rounded-lg bg-[#1e1e2e] px-3 py-2.5 text-[13px]">
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: SEVERITY_COLOR[i.severity] }} />
+            <span className="font-semibold" style={{ color: SEVERITY_COLOR[i.severity] }}>
+              {KIND_LABEL[i.kind] ?? i.kind}
+            </span>
+            <StatHint className="min-w-0 truncate" hint={<span className="block whitespace-pre-wrap">{i.detail}</span>}>
+              {i.title} · {i.detail}
+              {i.at && <span className="text-muted-foreground"> · {timeAgo(i.at)}</span>}
+            </StatHint>
+            <Link to={i.link} className="text-xs text-[#89b4fa] underline-offset-2 hover:underline">
+              {LINK_LABEL[i.kind] ?? "Open"} →
+            </Link>
+            {superadmin && i.dismiss_key && (i.kind === "deploy_failed" || i.kind === "download_failed") ? (
+              <button type="button" aria-label="Dismiss" className="text-muted-foreground hover:text-foreground" onClick={() => dismiss(i)}>
+                ×
+              </button>
+            ) : (
+              <span />
+            )}
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   )
 }
+
+/** Superadmins: each endpoint's CPU, memory and storage against capacity, as measured */
+function CapacityCard({ summary, endpoints }: { summary: EndpointSummary[]; endpoints: Map<number, string> }) {
+  const bar = (pct: number | null | undefined) => (pct == null ? "#7f849c" : pct >= 85 ? "#f38ba8" : pct >= 60 ? "#f9e2af" : "#a6e3a1")
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">Capacity · where can I deploy</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {summary.map((e) => {
+          const down = e.health && (e.health.vcenter_ok === false || e.health.nsx_ok === false)
+          const free = e.mem_capacity_mb != null && e.mem_consumed_mb != null ? e.mem_capacity_mb - e.mem_consumed_mb : null
+          return (
+            <div key={e.endpoint_id} className="space-y-2 rounded-lg bg-[#1e1e2e] p-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <Link to={`/endpoints/${e.endpoint_id}`} className="font-medium hover:underline">
+                  {endpoints.get(e.endpoint_id) ?? e.endpoint_id}
+                </Link>
+                {down ? (
+                  <span className="text-xs font-semibold text-[#f38ba8]">{e.health?.vcenter_ok === false ? "vCenter down" : "NSX down"} · deploys fail</span>
+                ) : !e.fresh ? (
+                  <span className="text-xs text-[#f9e2af]">not sampled lately</span>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-[2.5rem_1fr] items-center gap-x-3 gap-y-1.5 text-[11px] text-muted-foreground">
+                <span>CPU</span>
+                <Meter value={e.cpu_demand_pct ?? 0} of={100} color={bar(e.cpu_demand_pct)} hint={`demand ${e.cpu_demand_pct ?? "—"}% of the cluster`} />
+                <span>Mem</span>
+                <Meter value={e.mem_consumed_pct ?? 0} of={100} color={bar(e.mem_consumed_pct)} hint={free != null ? `${Math.round(free / 1024)} GB free of ${Math.round((e.mem_capacity_mb ?? 0) / 1024)} GB` : "not sampled"} />
+                <span>Disk</span>
+                <Meter
+                  value={e.ds_used_pct ?? 0}
+                  of={100}
+                  color={bar(e.ds_used_pct)}
+                  hint={e.ds_used_pct != null && e.ds_capacity_gb ? `${formatGb(e.ds_capacity_gb * (1 - e.ds_used_pct / 100))} free of ${formatGb(e.ds_capacity_gb)} · zPod datastore` : "not sampled"}
+                />
+              </div>
+            </div>
+          )
+        })}
+      </CardContent>
+    </Card>
+  )
+}
+
 
 /** The recent zPods as a table: name, profile, endpoint, owners and networks as links, status (a
  *  bar under the row while it builds), then the time since it was deployed. The Network cell
@@ -334,17 +346,18 @@ function RecentNetworks({ zpod }: { zpod: Zpod }) {
 function RecentTable({
   zpods,
   profileSteps,
-  t0ByEndpoint,
+  footprint,
+  heat,
+  now,
 }: {
   zpods: Zpod[]
   profileSteps: Map<string, (ProfileItem | ProfileItem[])[]>
-  t0ByEndpoint: Map<number, string>
+  footprint?: Map<number, ZpodFootprint>
+  heat?: (mb: number) => string | undefined
+  now: number
 }) {
-  // As on the zPods page: the zPod's summary from its Network cell (under the cursor), and a
-  // building zPod's progress from anywhere else on its row. The summary card counts as the
-  // network: it is rendered inside the row
-  const card = useCursorCard()
   const buildCard = useRowHoverCard("[data-zpod-networks], [data-zpod-card]")
+  const oldDays = useZpodOldDays()
   return (
     <Table
       // Tighter cells than the default (px-3, not p-4 all round), as on the zPods and Components
@@ -353,13 +366,12 @@ function RecentTable({
     >
       <TableHeader>
         <TableRow>
-          <TableHead>Name</TableHead>
-          <TableHead className="hidden md:table-cell">Profile</TableHead>
-          <TableHead className="hidden lg:table-cell">Endpoint</TableHead>
-          <TableHead className="hidden md:table-cell">Owner</TableHead>
-          <TableHead className="hidden lg:table-cell">Network</TableHead>
+          <TableHead>zPod</TableHead>
           <TableHead>Status</TableHead>
-          <TableHead className="text-right">Deployed</TableHead>
+          <TableHead className="hidden md:table-cell">Profile</TableHead>
+          <TableHead className="hidden md:table-cell">Owner</TableHead>
+          {footprint && <TableHead className="hidden lg:table-cell">Footprint</TableHead>}
+          <TableHead>Age</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -368,50 +380,51 @@ function RecentTable({
           const total = flattenProfileItems(steps).length
           const showProgress = zpodShowsProgress(zpod, total)
           const pct = zpodBuildPct(zpod, total)
+          const done = (zpod.components ?? []).filter((c) => c.status === "ACTIVE").length
+          const fp = footprint?.get(zpod.id)
+          const days = ageDays(zpod.creation_date, now)
           return (
-            <Fragment key={zpod.id}>
-              <HoverCard {...buildCard.root(zpod.id)}>
+            <HoverCard key={zpod.id} {...buildCard.root(zpod.id)}>
               <HoverCardTrigger asChild {...buildCard.trigger()}>
-              <TableRow className={showProgress ? "border-b-0" : ""}>
-                <TableCell className="py-2">
-                  <Link to={`/zpods/${zpod.id}`} className="font-medium text-primary hover:underline">
-                    {zpod.name}
-                  </Link>
-                  <div className="font-mono text-[11px] text-muted-foreground">{zpod.domain}</div>
-                </TableCell>
-                <TableCell className="hidden md:table-cell">
-                  <ProfileLink name={zpod.profile} />
-                </TableCell>
-                <TableCell className="hidden lg:table-cell">
-                  <EndpointLink endpoint={zpod.endpoint} />
-                </TableCell>
-                <TableCell className="hidden md:table-cell">
-                  <OwnerLinks zpod={zpod} />
-                </TableCell>
-                <TableCell className="hidden lg:table-cell">
-                  {/* The card hangs off a box inside the cell: rendered as a child of the row, its
-                      wrapper would count as a table cell and shift the row's columns */}
-                  <HoverCard onOpenChange={card.onOpenChange}>
-                    <HoverCardTrigger asChild onPointerMove={card.onPointerMove}>
-                      <div data-zpod-networks className="cursor-default">
-                        <RecentNetworks zpod={zpod} />
-                      </div>
-                    </HoverCardTrigger>
-                    <ZpodDetails zpod={zpod} t0={t0Of(zpod, t0ByEndpoint)} alignOffset={card.alignOffset} />
-                  </HoverCard>
-                </TableCell>
-                <TableCell>
-                  <StatusBadge status={zpod.status} />
-                </TableCell>
-                <TableCell className="text-right text-muted-foreground" title={formatDateTime(zpod.creation_date)}>
-                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums">
-                    <Clock className="h-3.5 w-3.5" />
-                    {timeAgo(zpod.creation_date)}
-                  </span>
-                </TableCell>
-              </TableRow>
+                <TableRow>
+                  <TableCell>
+                    <Link to={`/zpods/${zpod.id}`} className="font-semibold text-[#89b4fa] hover:underline">
+                      {zpod.name}
+                    </Link>
+                  </TableCell>
+                  <TableCell>
+                    {showProgress ? (
+                      <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="h-1.5 w-24 overflow-hidden rounded-full bg-[#45475a]">
+                          <span className="block h-full rounded-full bg-[#89b4fa]" style={{ width: `${pct}%` }} />
+                        </span>
+                        {total ? `${done}/${total}` : `${pct}%`}
+                      </span>
+                    ) : (
+                      <StatusBadge status={zpod.status} />
+                    )}
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    <span className="inline-flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: profileColor(zpod.profile) }} />
+                      <ProfileLink name={zpod.profile} />
+                    </span>
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    <OwnerLinks zpod={zpod} />
+                  </TableCell>
+                  {footprint && (
+                    <TableCell className="hidden font-semibold tabular-nums lg:table-cell" style={{ color: fp ? heat?.(fp.vcpu) : undefined }}>
+                      {fp ? `${fp.vcpu} vCPU · ${Math.round(fp.vmem_mb / 1024)} GB` : "—"}
+                    </TableCell>
+                  )}
+                  <TableCell className="font-semibold tabular-nums">
+                    <StatHint hint={<HintCard title="Created" rows={[{ label: "", value: formatDateTime(zpod.creation_date) }]} />}>
+                      <span style={{ color: ageColor(days, oldDays) }}>{timeAgo(zpod.creation_date)}</span>
+                    </StatHint>
+                  </TableCell>
+                </TableRow>
               </HoverCardTrigger>
-              {/* Only a building zPod's row opens a card: its progress, under the cursor */}
               {showProgress && (
                 <BuildProgressHoverContent
                   setupStatus={zpodSetupStatus(zpod)}
@@ -424,15 +437,7 @@ function RecentTable({
                   alignOffset={buildCard.alignOffset}
                 />
               )}
-              </HoverCard>
-              {showProgress && (
-                <TableRow>
-                  <TableCell colSpan={7} className="!p-0">
-                    <Progress value={pct} className="h-1 w-full rounded-none" />
-                  </TableCell>
-                </TableRow>
-              )}
-            </Fragment>
+            </HoverCard>
           )
         })}
       </TableBody>
@@ -454,14 +459,39 @@ function breakdown(zpods: Zpod[], keys: (z: Zpod) => { key: string; label: strin
 }
 
 export function DashboardPage() {
-  const { fetchZpods, fetchProfiles, fetchEndpoints } = useApi()
+  const { fetchZpods, fetchProfiles, fetchEndpoints, fetchAttention, fetchEndpointsSummary, fetchZpodFootprint } = useApi()
   const navigate = useNavigate()
-  const [zpods, setZpods] = useState<Zpod[]>([])
+  const me = useAuthStore((st) => st.user)
+  const superadmin = !!me?.superadmin
+  const [scope, setScope] = useState<"me" | "factory">(superadmin ? "factory" : "me")
+  const [attention, setAttention] = useState<AttentionItem[]>([])
+  const [summary, setSummary] = useState<EndpointSummary[]>([])
+  const [footprint, setFootprint] = useState<Map<number, ZpodFootprint>>(new Map())
+  const [endpointNames, setEndpointNames] = useState<Map<number, string>>(new Map())
+  const [now, setNow] = useState(() => Date.now())
+  const loadSuper = useCallback(() => {
+    fetchZpodFootprint().then((f) => setFootprint(new Map(f.map((x) => [x.zpod_id, x])))).catch(() => {})
+    if (!superadmin) return
+    fetchAttention().then(setAttention).catch(() => {})
+    fetchEndpointsSummary().then(setSummary).catch(() => {})
+  }, [superadmin, fetchAttention, fetchEndpointsSummary, fetchZpodFootprint])
+  useEffect(() => {
+    loadSuper()
+  }, [loadSuper])
+  usePolling(loadSuper, 60)
+  const [allZpods, setZpods] = useState<Zpod[]>([])
+  const isMine = (z: Zpod) => (z.permissions ?? []).some((p) => p.permission === "OWNER" && p.users.some((u) => u.id === me?.id))
+  const zpods = scope === "me" ? allZpods.filter(isMine) : allZpods
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [loading, setLoading] = useState(true)
 
   const loadZpods = useCallback(() => {
-    fetchZpods().then(setZpods).catch(() => {})
+    fetchZpods()
+      .then((z) => {
+        setZpods(z)
+        setNow(Date.now())
+      })
+      .catch(() => {})
   }, [fetchZpods])
 
   useEffect(() => {
@@ -476,16 +506,20 @@ export function DashboardPage() {
 
   usePolling(loadZpods)
 
-  // Each endpoint's NSX T0, for the network diagram in a zPod's summary card
-  const [t0ByEndpoint, setT0ByEndpoint] = useState<Map<number, string>>(new Map())
   useEffect(() => {
     fetchEndpoints()
-      .then((eps) => setT0ByEndpoint(new Map(eps.map((e) => [e.id, e.endpoints.network.t0]))))
+      .then((eps) => {
+        setEndpointNames(new Map(eps.map((e) => [e.id, e.name])))
+      })
       .catch(() => {})
   }, [fetchEndpoints])
 
   // Sorted by name once, so every list and tree below reads alphabetically
   const byName = useMemo(() => [...zpods].sort((a, b) => a.name.localeCompare(b.name)), [zpods])
+  const heat = useMemo(() => {
+    const scale = heatScale([...footprint.values()].map((f) => f.vcpu))
+    return (mb: number) => scale(mb)
+  }, [footprint])
 
   const profileSteps = useMemo(() => new Map(profiles.map((p) => [p.name, p.profile])), [profiles])
 
@@ -571,23 +605,65 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+        {superadmin ? (
+          <div role="group" aria-label="Scope" className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
+            {(["me", "factory"] as const).map((k) => (
+              <button key={k} type="button" aria-pressed={scope === k} onClick={() => setScope(k)} className={cn("rounded px-3 py-1 font-medium", scope === k ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                {k === "me" ? "Me" : "Factory"}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {scope === "me" && (
+        <p className="text-sm text-muted-foreground">
+          You own <span className="font-semibold text-foreground">{zpods.length}</span> zPod{zpods.length === 1 ? "" : "s"}
+          {me?.max_zpods != null && me.max_zpods > 0 && <> of your quota of {me.max_zpods}</>}
+          {(() => {
+            const mine = zpods.map((z) => footprint.get(z.id)).filter(Boolean) as ZpodFootprint[]
+            return mine.length ? (
+              <>
+                {" "}
+                · {mine.reduce((a, f) => a + f.vcpu, 0)} vCPU, {Math.round(mine.reduce((a, f) => a + f.mem_host_mb, 0) / 1024)} GB consumed on the hosts
+              </>
+            ) : null
+          })()}
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map((stat) => (
-          <StatTile key={stat.label} stat={stat} />
+          <SharedTile
+            key={stat.label}
+            label={stat.label}
+            color={stat.accent}
+            value={stat.value}
+            caption={stat.caption}
+            action={<span className="text-xs text-[#89b4fa]">list →</span>}
+            onClick={() => navigate(stat.to)}
+            bar={{ value: stat.value, of: Math.max(1, zpods.length), hint: <ZpodTreeCard title={stat.label} zpods={stat.zpods} hint={stat.zpods.length ? "Click to list them on the zPods page" : "None right now"} /> }}
+          />
         ))}
       </div>
 
-      <AttentionStrip zpods={byName} t0ByEndpoint={t0ByEndpoint} />
+      <AttentionInbox
+        items={[
+          ...byName.filter(isFailed).map((z) => ({ kind: "zpod_failed", severity: "critical", title: z.name, detail: z.status.replace(/_/g, " ").toLowerCase(), link: `/zpods/${z.id}?tab=activity`, at: z.last_modified_date ?? null, dismiss_key: null }) as AttentionItem),
+          ...byName
+            .filter((z) => z.status === "ACTIVE" && downComponents(z).length > 0)
+            .map((z) => ({ kind: "components_down", severity: "warning", title: z.name, detail: `${downComponents(z).length} component(s) down: ${downComponents(z).slice(0, 3).map((c) => c.hostname ?? extractComponentType(c.component.component_uid)).join(", ")}`, link: `/zpods/${z.id}?tab=components`, at: null, dismiss_key: null }) as AttentionItem),
+          ...(superadmin && scope === "factory" ? attention : []),
+        ]}
+        onChanged={loadSuper}
+      />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Layers className="h-4 w-4 text-muted-foreground" />
-              zPods per Profile
-            </CardTitle>
+          <CardHeader className="flex-row items-baseline justify-between space-y-0 pb-2">
+            <CardTitle className="text-base">zPods per profile</CardTitle>
+            <span className="text-[11px] text-muted-foreground">fixed colour per profile</span>
           </CardHeader>
           <CardContent>
             {chartData.length === 0 ? (
@@ -611,7 +687,7 @@ export function DashboardPage() {
                     axisLine={{ stroke: "#45475a" }}
                     interval={0}
                   />
-                  <YAxis hide allowDecimals={false} />
+                  <YAxis hide allowDecimals={false} domain={[0, (max: number) => Math.ceil(max * 1.2) + 1]} />
                   {/* No animation: recharts slides its tooltip from where it last was, which after the delay
                       is the chart's left edge, so it would glide in from there */}
                   <Tooltip
@@ -619,9 +695,9 @@ export function DashboardPage() {
                     cursor={{ fill: "#585b7033" }}
                     isAnimationActive={false}
                   />
-                  <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                    {chartData.map((_, i) => (
-                      <Cell key={i} fill={BAR_PALETTE[i % BAR_PALETTE.length]} fillOpacity={0.85} />
+                  <Bar dataKey="count" radius={[4, 4, 0, 0]} isAnimationActive={false} label={{ position: "top", fontSize: 11, fill: "#a6adc8" }}>
+                    {chartData.map((d) => (
+                      <Cell key={d.profile} fill={profileColor(d.profile)} fillOpacity={0.85} />
                     ))}
                   </Bar>
                 </BarChart>
@@ -630,30 +706,31 @@ export function DashboardPage() {
           </CardContent>
         </Card>
 
-        <BreakdownCard
-          title="zPods per Endpoint"
-          icon={Server}
-          items={byEndpoint}
-          to={(key) => `/zpods?endpoint=${encodeURIComponent(key)}`}
-          color="#89b4fa"
-        />
+        {superadmin && scope === "factory" && summary.length > 0 ? (
+          <CapacityCard summary={summary} endpoints={endpointNames} />
+        ) : (
+          <BreakdownCard
+            title="zPods per Endpoint"
+            icon={Server}
+            items={byEndpoint}
+            to={(key) => `/zpods?endpoint=${encodeURIComponent(key)}`}
+            color="#89b4fa"
+          />
+        )}
       </div>
 
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Clock className="h-4 w-4 text-muted-foreground" />
-            Recent zPods
-          </CardTitle>
-          <Link to="/zpods" className="flex items-center gap-1 text-xs text-muted-foreground hover:text-[#89b4fa]">
-            All zPods <ArrowRight className="h-3.5 w-3.5" />
+          <CardTitle className="text-base">Recent zPods</CardTitle>
+          <Link to="/zpods" className="text-xs text-[#89b4fa] underline-offset-2 hover:underline">
+            All zPods →
           </Link>
         </CardHeader>
         <CardContent>
           {recent.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">No zpods found</p>
           ) : (
-            <RecentTable zpods={recent} profileSteps={profileSteps} t0ByEndpoint={t0ByEndpoint} />
+            <RecentTable zpods={recent} profileSteps={profileSteps} footprint={footprint} heat={heat} now={now} />
           )}
         </CardContent>
       </Card>

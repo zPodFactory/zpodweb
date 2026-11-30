@@ -2,7 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { EndpointLink, OwnerLinks, ProfileLink } from "@/components/entity-links"
 import { useNavigate, useParams } from "react-router"
 import { useApi } from "@/hooks/use-api"
+import { VlanBadge } from "@/components/vlan-badge"
+import { CopyChip, ZpodComponentsTable } from "@/components/zpod-components-table"
 import { usePolling } from "@/hooks/use-polling"
+import { ZpodActivityCard } from "@/components/zpod-activity-card"
+import { PageTabs } from "@/components/page-tabs"
+import { ZpodGlance } from "@/components/zpod-glance"
+import { FitToHeight } from "@/components/fit-to-height"
+import { useTabParam } from "@/hooks/use-tab-param"
+import { ZpodResourcesCard } from "@/components/zpod-resources-card"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,14 +25,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import {
   Dialog,
   DialogContent,
@@ -44,11 +44,13 @@ import { toast } from "sonner"
 import { IconTooltip } from "@/components/icon-tooltip"
 import {
   ArrowLeft,
-  Copy,
+  Box,
+  Layers,
+  UserCog,
   Eye,
   EyeOff,
-  ExternalLink,
   Globe,
+  Check,
   KeyRound,
   Loader2,
   Network,
@@ -59,6 +61,7 @@ import {
   User as UserIcon,
   Users as UsersIcon,
   X,
+  ChevronDown,
 } from "lucide-react"
 import type {
   Zpod,
@@ -114,6 +117,29 @@ function DetailRow({
       <span className="text-sm text-muted-foreground">{label}</span>
       <span className={`text-sm text-right ${mono ? "font-mono" : ""}`}>{value}</span>
     </div>
+  )
+}
+
+// --- Header: copy the password from any tab, never shown ---
+
+function CopyPasswordButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="gap-1.5"
+      onClick={async () => {
+        if (await copyToClipboard(value)) {
+          setCopied(true)
+          toast.success("Password copied")
+          setTimeout(() => setCopied(false), 2000)
+        } else toast.error("Failed to copy password")
+      }}
+    >
+      {copied ? <Check className="h-3.5 w-3.5 text-[#a6e3a1]" /> : <KeyRound className="h-3.5 w-3.5" />}
+      {copied ? "Copied" : "Copy password"}
+    </Button>
   )
 }
 
@@ -177,7 +203,11 @@ function NetworkTopology({
   components,
   zpodName,
   endpointNetwork,
+  zcoreOpen,
+  onZcoreOpen,
 }: {
+  zcoreOpen: boolean
+  onZcoreOpen: (open: boolean) => void
   networks: ZpodNetwork[]
   views: ZpodNetworkView[] | null
   t0Name: string
@@ -188,6 +218,7 @@ function NetworkTopology({
   const firstNet = (views ? managementNetwork(views) : networks[0]) ?? null
   const prefix = firstNet ? cidrPrefix(firstNet.cidr) : "26"
   const restNets = networks.slice(1)
+  const zcoreVlans = views ? views.filter((n) => !(n.kind === "zpod" && n.vlan_id === 0)).length : 0
   // T1 static routes to zcore: the routed /26s, plus the user networks advertised (or being advertised)
   const staticRoutes: { cidr: string; user?: ZpodNetworkView }[] = views
     ? [
@@ -233,7 +264,7 @@ function NetworkTopology({
       : undefined
 
   return (
-    <div className="py-6 px-2 overflow-x-auto">
+    <div className="pb-6 px-2 overflow-x-auto">
       <div className="flex flex-col items-center min-w-fit">
         {/* Upper diagram: boxes with side-text, left-aligned as a group */}
         <div className="flex flex-col items-start">
@@ -352,13 +383,26 @@ function NetworkTopology({
             <div className="w-0.5 bg-zinc-500/40 min-h-[12px]" />
           </div>
         </div>
-        <div className="relative w-full mt-0 overflow-hidden" style={{ WebkitMaskImage: 'linear-gradient(to right, transparent, black 5%, black 95%, transparent)', maskImage: 'linear-gradient(to right, transparent, black 5%, black 95%, transparent)' }}>
+        {/* px-20: the fade at both ends falls on the trunk line past the outer boxes, never on a box */}
+        <div className="relative w-full mt-0 overflow-hidden px-20" style={{ WebkitMaskImage: 'linear-gradient(to right, transparent, black 5%, black 95%, transparent)', maskImage: 'linear-gradient(to right, transparent, black 5%, black 95%, transparent)' }}>
           <div className="flex justify-center gap-5 mt-0 flex-wrap">
             {/* zCore card with interface details — always first */}
             <div className="flex flex-col items-center relative">
               <div className="absolute top-0 h-0.5 pointer-events-none" style={{ left: '-50vw', right: '-50vw', background: 'rgb(113 113 122 / 0.35)' }} />
               <div className="w-px h-5 bg-amber-500/40" />
-              <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-center min-w-[110px] shadow-sm whitespace-nowrap">
+              <div className="relative rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-center min-w-[110px] shadow-sm whitespace-nowrap">
+                {/* top right: the same spot opens and closes, no mouse travel */}
+                {zcoreVlans > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onZcoreOpen(!zcoreOpen)}
+                    aria-label={zcoreOpen ? "Hide the VLAN interfaces" : `Show ${zcoreVlans} VLAN interface${zcoreVlans === 1 ? "" : "s"}`}
+                    data-hint={zcoreOpen ? "Hide the VLAN interfaces" : `${zcoreVlans} VLAN interface${zcoreVlans === 1 ? "" : "s"}`}
+                    className="absolute right-1.5 top-1.5 rounded text-amber-400/70 hover:text-amber-300"
+                  >
+                    <ChevronDown className={cn("h-4 w-4 transition-transform", zcoreOpen && "rotate-180")} />
+                  </button>
+                )}
                 <div className="text-xs uppercase tracking-wider text-amber-400/70 font-medium">
                   zCore
                   {zcoreVersion && <span className="ml-1 normal-case">{zcoreVersion}</span>}
@@ -369,7 +413,7 @@ function NetworkTopology({
                 </div>
                 {/* Interface details */}
                 {views ? (
-                  <ZcoreInterfaces views={views} zcoreIp={zcoreIp} />
+                  <ZcoreInterfaces views={views} zcoreIp={zcoreIp} all={zcoreOpen} />
                 ) : (
                 <div className="mt-1.5 pt-1.5 border-t border-amber-500/20 space-y-0.5 text-left">
                     {firstNet && (
@@ -431,13 +475,9 @@ function NetworkTopology({
                       const vlan = net ? (net.vlan_id ?? cidrToVlanId(net.cidr)) : 0
                       if (!net || !vlan) return null
                       return (
-                        <div
-                          className="mt-1 inline-flex items-center gap-1 rounded border border-[#89b4fa]/40 bg-[#89b4fa]/10 px-1.5 text-[10px] font-mono text-[#89b4fa]"
-                          title={`On zPod network ${net.name ?? net.cidr} (${net.cidr})`}
-                        >
-                          VLAN {vlan}
+                        <VlanBadge vlan={vlan} hint={`On zPod network ${net.name ?? net.cidr} (${net.cidr})`}>
                           {net.kind === "user" && net.name && <span className="text-[#89b4fa]/70">· {net.name}</span>}
-                        </div>
+                        </VlanBadge>
                       )
                     })()}
                   </div>
@@ -459,22 +499,27 @@ const IF_STATUS_DOT: Record<string, string> = {
 }
 
 /** Every interface of zcore, grouped like the Networks table, with its live status. */
-function ZcoreInterfaces({ views, zcoreIp }: { views: ZpodNetworkView[]; zcoreIp: string }) {
+/** eth0 only by default: the VLAN interfaces unfold on demand, the diagram stays short */
+function ZcoreInterfaces({ views, zcoreIp, all }: { views: ZpodNetworkView[]; zcoreIp: string; all: boolean }) {
   const groups: { kind: ZpodNetworkView["kind"]; label: string }[] = [
     { kind: "zpod", label: "zPod" },
     { kind: "zcore", label: "zcore" },
     { kind: "user", label: "user" },
   ]
   return (
-    <div className="mt-1.5 pt-1.5 border-t border-amber-500/20 grid grid-cols-[auto_max-content_max-content_max-content] items-center gap-x-3 gap-y-0.5 text-left text-xs font-mono">
+    <div className="mt-1.5 pt-1.5 border-t border-amber-500/20 grid grid-cols-[auto_max-content_max-content_max-content] items-center gap-x-3 text-left text-xs font-mono">
       {groups.map((g) => {
         const rows = views.filter((n) => n.kind === g.kind)
         if (!rows.length) return null
+        // folded rows stay in the grid at zero height: the box keeps its unfolded width, so the
+        // chevron in its corner does not move when it opens
+        const fold = (shown: boolean) => (shown ? "py-px" : "invisible h-0 overflow-hidden")
         return [
-          <div key={`h-${g.kind}`} className="col-span-4 pt-1 font-sans text-[10px] uppercase tracking-wider text-muted-foreground/70">
+          <div key={`h-${g.kind}`} className={cn("col-span-4 font-sans text-[10px] uppercase tracking-wider text-muted-foreground/70", all ? "pt-1" : "invisible h-0 overflow-hidden")}>
             {g.label}
           </div>,
           ...rows.map((n) => {
+            const f = fold(all || (n.kind === "zpod" && n.vlan_id === 0))
             const label =
               n.vlan_id === 0
                 ? { text: "Untagged", cls: "text-muted-foreground/60" }
@@ -490,12 +535,12 @@ function ZcoreInterfaces({ views, zcoreIp }: { views: ZpodNetworkView[]; zcoreIp
                           ? { text: `VLAN ${n.vlan_id} · masquerade`, cls: "text-[#a6e3a1]" }
                           : { text: `VLAN ${n.vlan_id}`, cls: "text-muted-foreground/60" }
             return [
-              <span key={`d-${n.name}`} className={cn("h-1.5 w-1.5 rounded-full", IF_STATUS_DOT[n.status] ?? IF_STATUS_DOT.UNKNOWN)} title={n.status} />,
-              <span key={`i-${n.name}`} className="whitespace-nowrap text-amber-300">{n.vlan_id === 0 ? "eth0" : `eth1.${n.vlan_id}`}</span>,
-              <span key={`g-${n.name}`} className="whitespace-nowrap text-muted-foreground">
+              <span key={`d-${n.name}`} className={cn("w-1.5 rounded-full", f === "py-px" ? "h-1.5" : "invisible h-0", IF_STATUS_DOT[n.status] ?? IF_STATUS_DOT.UNKNOWN)} data-hint={n.status} />,
+              <span key={`i-${n.name}`} className={cn("whitespace-nowrap text-amber-300", f)}>{n.vlan_id === 0 ? "eth0" : `eth1.${n.vlan_id}`}</span>,
+              <span key={`g-${n.name}`} className={cn("whitespace-nowrap text-muted-foreground", f)}>
                 {n.vlan_id === 0 ? `${zcoreIp}/${n.cidr.split("/")[1]}` : n.gateway}
               </span>,
-              <span key={`l-${n.name}`} className={cn("whitespace-nowrap font-sans", label.cls)}>{label.text}</span>,
+              <span key={`l-${n.name}`} className={cn("whitespace-nowrap font-sans", label.cls, f)}>{label.text}</span>,
             ]
           }),
         ]
@@ -506,8 +551,30 @@ function ZcoreInterfaces({ views, zcoreIp }: { views: ZpodNetworkView[]; zcoreIp
 
 // --- Main page ---
 
+const ZPOD_TABS = [
+  { key: "overview", label: "Overview" },
+  { key: "topology", label: "Topology" },
+  { key: "components", label: "Components" },
+  { key: "networks", label: "Networks & DNS" },
+  { key: "storage", label: "Storage & NFS" },
+  { key: "usage", label: "Usage" },
+  { key: "activity", label: "Activity" },
+] as const
+
+/** A tab label with a count beside it */
+function Counted({ label, n }: { label: string; n: number }) {
+  return (
+    <>
+      {label}
+      {n > 0 && <span className="ml-1.5 rounded bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{n}</span>}
+    </>
+  )
+}
+
 export function ZpodDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const [tab, setTab] = useTabParam(ZPOD_TABS)
+  const [zcoreOpen, setZcoreOpen] = useState(false)
   const navigate = useNavigate()
   const {
     fetchZpod,
@@ -931,7 +998,7 @@ export function ZpodDetailPage() {
           <StatusBadge status={zpod.status} />
         </span>
       </HoverCardTrigger>
-      <HoverCardContent className="w-auto min-w-[280px] px-4 py-3 bg-[#181825] border-[#313244]" side="bottom">
+      <HoverCardContent className="min-w-[280px] px-4 py-3 bg-[#11111b] border-[#45475a]" side="bottom">
         <div className="flex items-center justify-between">
           <p className="text-sm font-bold text-zinc-100">Build Progress</p>
           <span className="text-xs text-zinc-400 tabular-nums">(<ElapsedTime date={zpod.creation_date} />)</span>
@@ -998,25 +1065,57 @@ export function ZpodDetailPage() {
           <Button variant="ghost" size="icon" onClick={() => navigate("/zpods")}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">
-              {zpod.name}
-              <span className="text-muted-foreground font-normal ml-2 text-lg">({zpod.domain})</span>
-            </h1>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-bold tracking-tight">
+                {zpod.name}
+                <span className="text-muted-foreground font-normal ml-2 text-lg">({zpod.domain})</span>
+              </h1>
+              {statusBadgeElement}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [&_a]:text-[#89b4fa] [&_a:hover]:underline [&_a]:underline-offset-2">
+              <span className="inline-flex items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5" aria-label="Profile" />
+                <ProfileLink name={zpod.profile} />
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Box className="h-3.5 w-3.5" aria-label="Endpoint" />
+                <EndpointLink endpoint={zpod.endpoint} />
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <UserCog className="h-3.5 w-3.5" aria-label="Owner" />
+                <OwnerLinks zpod={zpod} />
+              </span>
+            </div>
           </div>
-          {statusBadgeElement}
         </div>
-        {isMaintainer && (
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={() => setShowDestroy(true)}
-          >
-            <Trash2 className="mr-1 h-3 w-3" />
-            Destroy
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {zpod.password && <CopyPasswordButton value={zpod.password} />}
+          {isMaintainer && (
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => setShowDestroy(true)}
+            >
+              <Trash2 className="mr-1 h-3 w-3" />
+              Destroy
+            </Button>
+          )}
+        </div>
       </div>
+
+      <PageTabs
+        tabs={ZPOD_TABS.map((t) =>
+          t.key === "components"
+            ? { key: t.key, label: <Counted label={t.label} n={zpod.components?.length ?? 0} /> }
+            : t.key === "networks"
+              ? { key: t.key, label: <Counted label={t.label} n={zpod.networks?.length ?? 0} /> }
+              : t
+        )}
+        value={tab}
+        onChange={setTab}
+        label="zPod"
+      />
 
       {/* Destroy dialog */}
       <Dialog open={showDestroy} onOpenChange={setShowDestroy}>
@@ -1049,481 +1148,404 @@ export function ZpodDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Basic Info */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Server className="h-4 w-4" />
-              Basic Info
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-0">
-            <DetailRow label="Name" value={zpod.name} />
-            <DetailRow label="Domain" value={zpod.domain} mono />
-            <DetailRow
-              label="DNS"
-              value={
-                mgmtNetwork ? (
-                  <span className="font-mono">
-                    {cidrToZcoreIp(mgmtNetwork.cidr)}
-                    <span className="text-amber-400/80 font-sans ml-1">(zcore)</span>
-                  </span>
-                ) : "—"
-              }
-            />
-            <DetailRow label="Profile" value={<ProfileLink name={zpod.profile} />} />
-            <DetailRow
-              label="Endpoint"
-              value={
-                endpointFull ? (
-                  <div>
-                    <EndpointLink endpoint={zpod.endpoint} className="font-bold text-foreground" />
-                    <div className="text-muted-foreground text-xs">{endpointFull.endpoints.compute.hostname} (compute)</div>
-                    <div className="text-muted-foreground text-xs">{endpointFull.endpoints.network.hostname} (network)</div>
-                  </div>
-                ) : (
-                  <EndpointLink endpoint={zpod.endpoint} />
-                )
-              }
-            />
-            <DetailRow label="Description" value={zpod.description ?? "—"} />
-            <DetailRow label="Owner(s)" value={<OwnerLinks zpod={zpod} />} />
-            <Separator className="my-2" />
-            <PasswordRow value={zpod.password} />
-            <Separator className="my-2" />
-            <DetailRow label="Features" value={featureStr} />
-            <DetailRow
-              label="Created"
-              value={formatDateTime(zpod.creation_date)}
-            />
-            <DetailRow
-              label="Last Modified"
-              value={
-                zpod.last_modified_date
-                  ? formatDateTime(zpod.last_modified_date)
-                  : "—"
-              }
-            />
-            <DetailRow
-              label="Status"
-              value={statusBadgeElement}
-            />
-          </CardContent>
-        </Card>
-
-
-      {/* Permissions */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <ShieldCheck className="h-4 w-4" />
-            Permissions
-            {!isMaintainer && (
-              <Badge variant="outline" className="ml-1 text-[10px] font-normal">
-                Read-only
-              </Badge>
-            )}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {permissionLevels.map((level) => {
-            const entry = permissionsByLevel.get(level)!
-            return (
-              <div key={level} className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Badge
-                      variant="outline"
-                      className={
-                        level === "OWNER"
-                          ? "border-amber-500/50 text-amber-300"
-                          : level === "ADMIN"
-                          ? "border-purple-500/50 text-purple-300"
-                          : "border-blue-500/50 text-blue-300"
-                      }
-                    >
-                      {level}
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {entry.users.length} user{entry.users.length !== 1 && "s"}
-                      {", "}
-                      {entry.groups.length} group{entry.groups.length !== 1 && "s"}
-                    </span>
-                  </div>
-                  {isMaintainer && (
-                    <div className="flex gap-1.5">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="gap-1.5 h-7"
-                        onClick={() => {
-                          setPermAddSelection("")
-                          setPermAddTarget({ permission: level, kind: "user" })
-                        }}
-                      >
-                        <Plus className="h-3 w-3" />
-                        Add user
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="gap-1.5 h-7"
-                        onClick={() => {
-                          setPermAddSelection("")
-                          setPermAddTarget({ permission: level, kind: "group" })
-                        }}
-                      >
-                        <Plus className="h-3 w-3" />
-                        Add group
-                      </Button>
-                    </div>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {entry.users.length === 0 && entry.groups.length === 0 ? (
-                    <span className="text-xs text-muted-foreground italic">No assignments</span>
-                  ) : (
-                    <>
-                      {entry.users.map((u) => (
-                        <Badge
-                          key={`u-${u.id}`}
-                          variant="secondary"
-                          className="gap-1 pr-1 font-normal"
-                        >
-                          <UserIcon className="h-3 w-3" />
-                          {u.username}
-                          {isMaintainer && (
-                            <IconTooltip label="Remove user">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-4 w-4 ml-0.5 text-muted-foreground hover:text-destructive"
-                                onClick={() =>
-                                  setPermRemoveTarget({
-                                    permission: level,
-                                    kind: "user",
-                                    id: u.id,
-                                    name: u.username,
-                                  })
-                                }
-                              >
-                                <X className="h-3 w-3" />
-                              </Button>
-                            </IconTooltip>
-                          )}
-                        </Badge>
-                      ))}
-                      {entry.groups.map((g) => (
-                        <Badge
-                          key={`g-${g.id}`}
-                          variant="secondary"
-                          className="gap-1 pr-1 font-normal"
-                        >
-                          <UsersIcon className="h-3 w-3" />
-                          {g.name}
-                          {isMaintainer && (
-                            <IconTooltip label="Remove group">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-4 w-4 ml-0.5 text-muted-foreground hover:text-destructive"
-                                onClick={() =>
-                                  setPermRemoveTarget({
-                                    permission: level,
-                                    kind: "group",
-                                    id: g.id,
-                                    name: g.name,
-                                  })
-                                }
-                              >
-                                <X className="h-3 w-3" />
-                              </Button>
-                            </IconTooltip>
-                          )}
-                        </Badge>
-                      ))}
-                    </>
-                  )}
-                </div>
-                {level !== permissionLevels[permissionLevels.length - 1] && (
-                  <Separator className="mt-3" />
-                )}
-              </div>
-            )
-          })}
-        </CardContent>
-      </Card>
-
-      {/* Network Topology Diagram — full width */}
-      {zpod.networks?.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Network className="h-4 w-4" />
-              Network Topology
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <NetworkTopology
-              networks={zpod.networks}
-              views={liveNetworks}
-              t0Name={t0Name}
-              components={zpod.components ?? []}
-              zpodName={zpod.name}
-              endpointNetwork={endpointFull?.endpoints.network ?? null}
-            />
-          </CardContent>
-        </Card>
+      {tab === "topology" && (
+        zpod.networks?.length > 0 ? (
+            <Card className="relative">
+              {/* the title sits beside the T0 box, not above the diagram: more height for it */}
+              <CardTitle className="absolute left-6 top-6 z-10 flex items-center gap-2 text-base">
+                <Network className="h-4 w-4" />
+                Topology
+              </CardTitle>
+              <CardContent className="pt-6">
+                {/* scaled down to fit the window's height: the whole zPod in one screen */}
+                {/* hold: unfolding zcore's interfaces grows the diagram downward, it is not rescaled */}
+                <FitToHeight hold={zcoreOpen}>
+                <NetworkTopology
+                  zcoreOpen={zcoreOpen}
+                  onZcoreOpen={setZcoreOpen}
+                  networks={zpod.networks}
+                  views={liveNetworks}
+                  t0Name={t0Name}
+                  components={zpod.components ?? []}
+                  zpodName={zpod.name}
+                  endpointNetwork={endpointFull?.endpoints.network ?? null}
+                />
+                </FitToHeight>
+              </CardContent>
+            </Card>
+        ) : (
+          <Card>
+            <CardContent className="py-8 text-center text-sm text-muted-foreground">No networks yet: the topology appears once the zPod's networks exist.</CardContent>
+          </Card>
+        )
       )}
 
-      {/* Networks: table and topology tabs, full width */}
-      <ZpodNetworksCard
-        zpod={zpod}
-        pool={endpointFull?.endpoints.network.networks ?? null}
-        t0Name={t0Name}
-        isMaintainer={isMaintainer}
-        isSuperadmin={isSuperadmin}
-        zcoreActive={zcoreActive}
-        zcoreVersion={zcoreVersion}
-        features={networkFeatures}
-        dnsEntries={dnsEntries}
-        live={liveNetworks}
-        liveFailed={liveNetworksFailed}
-        onRefresh={loadZpod}
-      />
-
-      {/* Storage: zcore's disks, the storages on them and their NFS exports */}
-      <ZpodStorageCard
-        zpodId={zpod.id}
-        zpodName={zpod.name}
-        zcoreFqdn={zcoreComp?.fqdn ?? `zcore.${zpod.domain}`}
-        isMaintainer={isMaintainer}
-        zcoreActive={zcoreActive}
-        networks={(liveNetworks ?? zpod.networks ?? []).map((n) => ({ name: n.name ?? n.cidr, cidr: n.cidr }))}
-      />
-
-      {/* Components */}
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Server className="h-4 w-4" />
-              Components
-              {(zpod.components?.length ?? 0) > 0 && (
-                <Badge variant="outline" className="ml-1">
-                  {zpod.components.length}
-                </Badge>
-              )}
-            </CardTitle>
-            {isMaintainer && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                onClick={() => setShowAddComponent(true)}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Component
-              </Button>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent>
-          {(zpod.components?.length ?? 0) > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Hostname</TableHead>
-                  <TableHead className="hidden md:table-cell">Component</TableHead>
-                  <TableHead className="hidden md:table-cell">IP</TableHead>
-                  <TableHead className="hidden lg:table-cell">Credentials</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[70px]">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {[...zpod.components].sort((a, b) => {
-                  const ipToNum = (ip: string | null) => {
-                    if (!ip) return Number.MAX_SAFE_INTEGER
-                    const parts = ip.split(".").map(Number)
-                    return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0
+      {tab === "overview" && (
+        <div className="space-y-6">
+          <ZpodGlance zpod={zpod} onOpenActivity={() => setTab("activity")} />
+        <div className="grid items-stretch gap-6 xl:grid-cols-2">
+          {/* Basic Info */}
+            <Card className="h-full">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Server className="h-4 w-4" />
+                  Basic Info
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-0">
+                <DetailRow label="Name" value={zpod.name} />
+                <DetailRow label="Domain" value={zpod.domain} mono />
+                <DetailRow
+                  label="DNS"
+                  value={
+                    mgmtNetwork ? (
+                      <span className="font-mono">
+                        {cidrToZcoreIp(mgmtNetwork.cidr)}
+                        <span className="text-amber-400/80 font-sans ml-1">(zcore)</span>
+                      </span>
+                    ) : "—"
                   }
-                  return ipToNum(a.ip) - ipToNum(b.ip)
-                }).map((comp) => (
-                  <TableRow key={`${comp.component.id}-${comp.hostname}`}>
-                    <TableCell className="font-mono">
-                      {comp.hostname ?? "—"}
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      <div>{comp.component.component_name}</div>
-                      <div className="text-muted-foreground text-xs">
-                        {comp.component.component_uid}
+                />
+                <DetailRow label="Profile" value={<ProfileLink name={zpod.profile} />} />
+                <DetailRow
+                  label="Endpoint"
+                  value={
+                    endpointFull ? (
+                      <div>
+                        <EndpointLink endpoint={zpod.endpoint} className="font-bold text-foreground" />
+                        <div className="text-muted-foreground text-xs">{endpointFull.endpoints.compute.hostname} (compute)</div>
+                        <div className="text-muted-foreground text-xs">{endpointFull.endpoints.network.hostname} (network)</div>
                       </div>
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell font-mono">
-                      {comp.ip ?? "—"}
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      {comp.usernames?.length > 0 ? (() => {
-                        const sshUsers = comp.usernames.filter((u): u is { username: string; type: string } => u.type === "ssh" && !!u.username)
-                        const uiUsers = comp.usernames.filter((u): u is { username: string; type: string } => u.type.startsWith("ui") && !!u.username)
-                        // Talos: no SSH, managed through its API with talosctl
-                        const apiCmds = comp.usernames
-                          .filter((u) => u.type === "api-talos" && comp.fqdn)
-                          .map(() => `talosctl -n ${comp.fqdn} get version --insecure`)
-                        return (
-                          <div className="space-y-2.5">
-                            {sshUsers.length > 0 && (
-                              <div>
-                                <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70 font-medium mb-1">SSH Connection</div>
-                                <div className="space-y-1">
-                                  {sshUsers.map((u) => {
-                                    const sshCmd = `ssh ${u.username}@${comp.fqdn}`
-                                    return (
-                                      <div key={u.username} className="inline-flex items-center gap-1.5 rounded border border-border/50 bg-background/80 px-2.5 py-1">
-                                        <code className="text-xs font-mono text-foreground/90">{sshCmd}</code>
-                                        <IconTooltip label="Copy SSH command">
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-5 w-5 shrink-0"
-                                            onClick={async () => {
-                                              const ok = await copyToClipboard(sshCmd)
-                                              if (ok) toast.success("Copied to clipboard")
-                                              else toast.error("Failed to copy")
-                                            }}
-                                          >
-                                            <Copy className="h-3 w-3" />
-                                          </Button>
-                                        </IconTooltip>
-                                      </div>
-                                    )
-                                  })}
-                                </div>
-                              </div>
-                            )}
-                            {uiUsers.length > 0 && (
-                              <div>
-                                <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70 font-medium mb-1">Web Access</div>
-                                <div className="space-y-1">
-                                  {uiUsers.map((u) => {
-                                    const port =
-                                      u.type === "ui-proxmox" ? ":8006" :
-                                      u.type === "ui-proxmox-dm" ? ":8443" :
-                                      u.type === "ui-proxmox-bs" ? ":8007" : ""
-                                    const url = comp.fqdn ? `https://${comp.fqdn}${port}` : null
-                                    return (
-                                      <div key={u.username} className="flex flex-col items-start gap-1">
-                                        {url && (
-                                          <a
-                                            href={url}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="inline-flex items-center gap-1.5 rounded border border-border/50 bg-background/80 px-2.5 py-1 text-xs text-primary hover:underline"
-                                          >
-                                            <code className="font-mono">{url}</code>
-                                            <ExternalLink className="h-3 w-3 shrink-0" />
-                                          </a>
-                                        )}
-                                        <div className="inline-flex items-center gap-1.5 rounded border border-border/50 bg-background/80 px-2.5 py-1">
-                                          <code className="text-xs font-mono text-foreground/90">{u.username}</code>
-                                          <IconTooltip label="Copy username">
-                                            <Button
-                                              variant="ghost"
-                                              size="icon"
-                                              className="h-5 w-5 shrink-0"
-                                              onClick={async () => {
-                                                const ok = await copyToClipboard(u.username)
-                                                if (ok) toast.success("Copied to clipboard")
-                                                else toast.error("Failed to copy")
-                                              }}
-                                            >
-                                              <Copy className="h-3 w-3" />
-                                            </Button>
-                                          </IconTooltip>
-                                        </div>
-                                      </div>
-                                    )
-                                  })}
-                                </div>
-                              </div>
-                            )}
-                            {apiCmds.length > 0 && (
-                              <div>
-                                <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70 font-medium mb-1">API Access</div>
-                                <div className="space-y-1">
-                                  {apiCmds.map((cmd) => (
-                                    <div key={cmd} className="inline-flex items-center gap-1.5 rounded border border-border/50 bg-background/80 px-2.5 py-1">
-                                      <code className="text-xs font-mono text-foreground/90">{cmd}</code>
-                                      <IconTooltip label="Copy talosctl command">
-                                        <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          className="h-5 w-5 shrink-0"
-                                          onClick={async () => {
-                                            const ok = await copyToClipboard(cmd)
-                                            if (ok) toast.success("Copied to clipboard")
-                                            else toast.error("Failed to copy")
-                                          }}
-                                        >
-                                          <Copy className="h-3 w-3" />
-                                        </Button>
-                                      </IconTooltip>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
+                    ) : (
+                      <EndpointLink endpoint={zpod.endpoint} />
+                    )
+                  }
+                />
+                <DetailRow label="Description" value={zpod.description ?? "—"} />
+                <DetailRow label="Owner(s)" value={<OwnerLinks zpod={zpod} />} />
+                <Separator className="my-2" />
+                <PasswordRow value={zpod.password} />
+                <Separator className="my-2" />
+                <DetailRow label="Features" value={featureStr} />
+                <DetailRow
+                  label="Created"
+                  value={formatDateTime(zpod.creation_date)}
+                />
+                <DetailRow
+                  label="Last Modified"
+                  value={
+                    zpod.last_modified_date
+                      ? formatDateTime(zpod.last_modified_date)
+                      : "—"
+                  }
+                />
+                <DetailRow
+                  label="Status"
+                  value={statusBadgeElement}
+                />
+              </CardContent>
+            </Card>
+          {/* Permissions */}
+          <Card className="h-full">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ShieldCheck className="h-4 w-4" />
+                Permissions
+                {!isMaintainer && (
+                  <Badge variant="outline" className="ml-1 text-[10px] font-normal">
+                    Read-only
+                  </Badge>
+                )}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {permissionLevels.map((level) => {
+                const entry = permissionsByLevel.get(level)!
+                return (
+                  <div key={level} className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Badge
+                          variant="outline"
+                          className={
+                            level === "OWNER"
+                              ? "border-amber-500/50 text-amber-300"
+                              : level === "ADMIN"
+                              ? "border-purple-500/50 text-purple-300"
+                              : "border-blue-500/50 text-blue-300"
+                          }
+                        >
+                          {level}
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">
+                          {entry.users.length} user{entry.users.length !== 1 && "s"}
+                          {", "}
+                          {entry.groups.length} group{entry.groups.length !== 1 && "s"}
+                        </span>
+                      </div>
+                      {isMaintainer && (
+                        <div className="flex gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5 h-7"
+                            onClick={() => {
+                              setPermAddSelection("")
+                              setPermAddTarget({ permission: level, kind: "user" })
+                            }}
+                          >
+                            <Plus className="h-3 w-3" />
+                            Add user
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5 h-7"
+                            onClick={() => {
+                              setPermAddSelection("")
+                              setPermAddTarget({ permission: level, kind: "group" })
+                            }}
+                          >
+                            <Plus className="h-3 w-3" />
+                            Add group
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {entry.users.length === 0 && entry.groups.length === 0 ? (
+                        <span className="text-xs text-muted-foreground italic">No assignments</span>
+                      ) : (
+                        <>
+                          {entry.users.map((u) => (
+                            <Badge
+                              key={`u-${u.id}`}
+                              variant="secondary"
+                              className="gap-1 pr-1 font-normal"
+                            >
+                              <UserIcon className="h-3 w-3" />
+                              {u.username}
+                              {isMaintainer && (
+                                <IconTooltip label="Remove user">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-4 w-4 ml-0.5 text-muted-foreground hover:text-destructive"
+                                    onClick={() =>
+                                      setPermRemoveTarget({
+                                        permission: level,
+                                        kind: "user",
+                                        id: u.id,
+                                        name: u.username,
+                                      })
+                                    }
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </Button>
+                                </IconTooltip>
+                              )}
+                            </Badge>
+                          ))}
+                          {entry.groups.map((g) => (
+                            <Badge
+                              key={`g-${g.id}`}
+                              variant="secondary"
+                              className="gap-1 pr-1 font-normal"
+                            >
+                              <UsersIcon className="h-3 w-3" />
+                              {g.name}
+                              {isMaintainer && (
+                                <IconTooltip label="Remove group">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-4 w-4 ml-0.5 text-muted-foreground hover:text-destructive"
+                                    onClick={() =>
+                                      setPermRemoveTarget({
+                                        permission: level,
+                                        kind: "group",
+                                        id: g.id,
+                                        name: g.name,
+                                      })
+                                    }
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </Button>
+                                </IconTooltip>
+                              )}
+                            </Badge>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                    {level !== permissionLevels[permissionLevels.length - 1] && (
+                      <Separator className="mt-3" />
+                    )}
+                  </div>
+                )
+              })}
+            </CardContent>
+          </Card>
+        </div>
+        </div>
+      )}
+
+      {tab === "components" && (
+        <>
+          {/* Components */}
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Server className="h-4 w-4" />
+                  Components
+                  {(zpod.components?.length ?? 0) > 0 && (
+                    <Badge variant="outline" className="ml-1">
+                      {zpod.components.length}
+                    </Badge>
+                  )}
+                </CardTitle>
+                {isMaintainer && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5"
+                    onClick={() => setShowAddComponent(true)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Component
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {(zpod.components?.length ?? 0) > 0 ? (
+                <ZpodComponentsTable
+                  components={zpod.components}
+                  password={zpod.password ?? null}
+                  canRemove={isMaintainer}
+                  onRemove={setDeleteCompTarget}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">No components</p>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
+
+      {tab === "networks" && (
+        <div className="space-y-6">
+          {/* Networks: table and topology tabs, full width */}
+          <ZpodNetworksCard
+            zpod={zpod}
+            pool={endpointFull?.endpoints.network.networks ?? null}
+            t0Name={t0Name}
+            isMaintainer={isMaintainer}
+            isSuperadmin={isSuperadmin}
+            zcoreActive={zcoreActive}
+            zcoreVersion={zcoreVersion}
+            features={networkFeatures}
+            dnsEntries={dnsEntries}
+            live={liveNetworks}
+            liveFailed={liveNetworksFailed}
+            onRefresh={loadZpod}
+          />
+          {/* DNS Entries — only shown when zcore is ACTIVE (it's the DNS server) */}
+          {zcoreActive && (<Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Globe className="h-4 w-4" />
+                  DNS Entries
+                  {dnsEntries.length > 0 && (
+                    <Badge variant="outline" className="ml-1">
+                      {dnsEntries.length}
+                    </Badge>
+                  )}
+                </CardTitle>
+                {isMaintainer && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5"
+                    onClick={() => setShowAddDns(true)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add DNS Entry
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {dnsEntries.length > 0 ? (
+                // same row style as the Components tab: grid, small caps headers, unbroken dividers
+                <div className="grid grid-cols-[minmax(10rem,1fr)_8rem_minmax(0,2fr)_auto] text-sm">
+                  {["Hostname", "IP", "FQDN", ""].map((h) => (
+                    <div key={h || "actions"} className="border-b border-[#45475a] pb-2 pr-5 text-[11px] font-medium uppercase tracking-[0.05em] text-muted-foreground">
+                      {h}
+                    </div>
+                  ))}
+                  {[...dnsEntries]
+                    .filter((e) => e.hostname !== "localhost" && !(e.hostname.includes(".") && e.hostname.startsWith("zcore")))
+                    .sort((a, b) => {
+                      const ipToNum = (ip: string) => ip.split(".").reduce((n, p) => n * 256 + Number(p), 0)
+                      return ipToNum(a.ip) - ipToNum(b.ip)
+                    })
+                    .map((entry) => {
+                      const isProtected = zcoreHostnames.has(entry.hostname)
+                      const isFqdn = entry.hostname.includes(".")
+                      const cell = "flex min-h-[2.75rem] items-center border-b border-[#45475a] py-2 pr-5 last:pr-0"
+                      return (
+                        <div key={`${entry.ip}-${entry.hostname}`} className="contents">
+                          <div className={cn(cell, "font-mono font-semibold")}>{entry.hostname}</div>
+                          <div className={cn(cell, "font-mono")}>{entry.ip}</div>
+                          <div className={cell}>
+                            <CopyChip value={isFqdn ? entry.hostname : `${entry.hostname}.${zpod.domain}`} what="FQDN" />
+                          </div>
+                          <div className={cn(cell, "justify-end")}>
+                            {isMaintainer && !isProtected && (
+                              <IconTooltip label="Remove DNS entry">
+                                <Button
+                                  variant="outline"
+                                  size="icon"
+                                  className="h-7 w-7 text-destructive hover:text-destructive"
+                                  onClick={() => setDeleteDnsTarget(entry)}
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </Button>
+                              </IconTooltip>
                             )}
                           </div>
-                        )
-                      })() : (
-                        "—"
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge status={comp.status} />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1">
-                        {zpod.password && (
-                          <IconTooltip label="Copy password">
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              className="h-7 w-7"
-                              onClick={async () => {
-                                const ok = await copyToClipboard(zpod.password!)
-                                if (ok) toast.success("Password copied")
-                                else toast.error("Failed to copy")
-                              }}
-                            >
-                              <KeyRound className="h-3 w-3" />
-                            </Button>
-                          </IconTooltip>
-                        )}
-                        {isMaintainer && extractComponentType(comp.component.component_uid) !== "zcore" && (
-                          <IconTooltip label="Remove component">
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              className="h-7 w-7 text-destructive hover:text-destructive"
-                              onClick={() => setDeleteCompTarget(comp)}
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </Button>
-                          </IconTooltip>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <p className="text-sm text-muted-foreground">No components</p>
-          )}
-        </CardContent>
-      </Card>
+                        </div>
+                      )
+                    })}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No DNS entries</p>
+              )}
+            </CardContent>
+          </Card>)}
+        </div>
+      )}
+
+      {tab === "storage" && (
+        <>
+          {/* Storage: zcore's disks, the storages on them and their NFS exports */}
+          <ZpodStorageCard
+            zpodId={zpod.id}
+            zpodName={zpod.name}
+            zcoreFqdn={zcoreComp?.fqdn ?? `zcore.${zpod.domain}`}
+            isMaintainer={isMaintainer}
+            zcoreActive={zcoreActive}
+            networks={(liveNetworks ?? zpod.networks ?? []).map((n) => ({ name: n.name ?? n.cidr, cidr: n.cidr }))}
+          />
+        </>
+      )}
+
+      {tab === "usage" && <ZpodResourcesCard key={`res-${zpod.id}`} zpod={zpod} />}
+
+      {tab === "activity" && <ZpodActivityCard key={zpod.id} zpodId={zpod.id} zpodName={zpod.name} zpodStatus={zpod.status} />}
 
       {/* Add permission user/group dialog */}
       <Dialog open={permAddTarget != null} onOpenChange={(open) => !open && closePermAddDialog()}>
@@ -1606,92 +1628,6 @@ export function ZpodDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* DNS Entries — only shown when zcore is ACTIVE (it's the DNS server) */}
-      {zcoreActive && <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Globe className="h-4 w-4" />
-              DNS Entries
-              {dnsEntries.length > 0 && (
-                <Badge variant="outline" className="ml-1">
-                  {dnsEntries.length}
-                </Badge>
-              )}
-            </CardTitle>
-            {isMaintainer && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                onClick={() => setShowAddDns(true)}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add DNS Entry
-              </Button>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent>
-          {dnsEntries.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Hostname</TableHead>
-                  <TableHead>IP</TableHead>
-                  <TableHead>FQDN</TableHead>
-                  <TableHead className="w-[70px]">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {[...dnsEntries]
-                  .filter((e) => e.hostname !== "localhost" && !(e.hostname.includes(".") && e.hostname.startsWith("zcore")))
-                  .sort((a, b) => {
-                    const ipToNum = (ip: string) => {
-                      const parts = ip.split(".").map(Number)
-                      return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0
-                    }
-                    return ipToNum(a.ip) - ipToNum(b.ip)
-                  })
-                  .map((entry) => {
-                    const isProtected = zcoreHostnames.has(entry.hostname)
-                    const isFqdn = entry.hostname.includes(".")
-                    return (
-                      <TableRow key={`${entry.ip}-${entry.hostname}`}>
-                        <TableCell className="font-mono">
-                          {entry.hostname}
-                        </TableCell>
-                        <TableCell className="font-mono">
-                          {entry.ip}
-                        </TableCell>
-                        <TableCell className="font-mono text-muted-foreground">
-                          {isFqdn ? entry.hostname : `${entry.hostname}.${zpod.domain}`}
-                        </TableCell>
-                        <TableCell>
-                          {isMaintainer && !isProtected && (
-                            <IconTooltip label="Remove DNS entry">
-                              <Button
-                                variant="outline"
-                                size="icon"
-                                className="h-7 w-7 text-destructive hover:text-destructive"
-                                onClick={() => setDeleteDnsTarget(entry)}
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </Button>
-                            </IconTooltip>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-              </TableBody>
-            </Table>
-          ) : (
-            <p className="text-sm text-muted-foreground">No DNS entries</p>
-          )}
-        </CardContent>
-      </Card>}
 
       {/* Add DNS entry dialog */}
       <Dialog open={showAddDns} onOpenChange={setShowAddDns}>

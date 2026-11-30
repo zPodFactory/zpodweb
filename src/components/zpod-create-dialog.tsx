@@ -334,7 +334,7 @@ export function ZpodCreateDialog({
                         <HoverCardContent
                           side="right"
                           align="start"
-                          className="w-80"
+                          className="min-w-80"
                         >
                           <ProfileHoverContent profile={p} />
                         </HoverCardContent>
@@ -390,7 +390,7 @@ export function ZpodCreateDialog({
                         <HoverCardContent
                           side="right"
                           align="start"
-                          className="w-80"
+                          className="min-w-80"
                         >
                           <EndpointHoverContent endpoint={ep} />
                         </HoverCardContent>

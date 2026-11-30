@@ -3,14 +3,15 @@ import axios from "axios"
 import { useApi } from "@/hooks/use-api"
 import { usePolling } from "@/hooks/use-polling"
 import { useSort } from "@/hooks/use-sort"
-import { FLASH_CARD, useFlashFocus } from "@/hooks/use-flash-focus"
 import { cn } from "@/lib/utils"
 import { useAuthStore } from "@/stores/auth-store"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
+import { EndpointUsage } from "@/components/endpoint-usage"
 import { Badge } from "@/components/ui/badge"
+import { StatusBadge } from "@/components/status-badge"
+import { timeAgo } from "@/lib/zpod-utils"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Progress } from "@/components/ui/progress"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
@@ -19,7 +20,6 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card"
-import { IconTooltip } from "@/components/icon-tooltip"
 import {
   Dialog,
   DialogContent,
@@ -41,8 +41,16 @@ import {
   RefreshCw,
   CheckCircle2,
   XCircle,
+  ArrowLeft,
 } from "lucide-react"
-import { Link } from "react-router"
+import { Link, useNavigate, useParams, useSearchParams } from "react-router"
+import { PageTabs } from "@/components/page-tabs"
+import { useTabParam } from "@/hooks/use-tab-param"
+import { FLASH_CARD, useFlashFocus } from "@/hooks/use-flash-focus"
+import { StatTile } from "@/components/stats/stat-tile"
+import { HintCard, StatHint } from "@/components/stats/stat-hint"
+import { formatGb } from "@/lib/stats"
+import { formatDateTime } from "@/lib/utils"
 import type {
   EndpointFull,
   EndpointPermissionView,
@@ -53,8 +61,8 @@ import type {
   NsxInventory,
   InventoryResult,
   VmFolderTreeItem,
+  EndpointSummary,
 } from "@/types"
-import { DetailRow } from "@/components/detail-row"
 import { EndpointCreateDialog } from "@/components/endpoint-create-dialog"
 import { EndpointPermissions } from "@/components/endpoint-permissions"
 import { EndpointNetworks } from "@/components/endpoint-networks"
@@ -69,46 +77,12 @@ function parseCidrCapacity(networks: string): number | null {
   return Math.pow(2, 24 - prefix)
 }
 
-function NetworksCidrRow({ networks, zpodCount }: { networks: string; zpodCount: number }) {
-  const capacity = parseCidrCapacity(networks)
-
+/** A configuration value: label left, monospace value right, a rule above */
+function ConfigRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div>
-      <div className="flex justify-between py-1">
-        <span className="text-sm text-muted-foreground">Networks</span>
-        <div className="flex items-center gap-1.5">
-          {capacity !== null ? (
-            <HoverCard>
-              <HoverCardTrigger asChild>
-                <Badge variant="outline" className="cursor-default text-xs bg-[#94e2d5]/15 text-[#94e2d5] border-[#94e2d5]/30">
-                  {networks}
-                </Badge>
-              </HoverCardTrigger>
-              <HoverCardContent className="w-64 bg-[#181825] border-[#313244]" side="top">
-                <div className="space-y-2">
-                  <p className="text-sm font-medium">zPod Network Capacity</p>
-                  <p className="text-xs text-muted-foreground">
-                    Each zPod is allocated a /24 subnet, subdivided into 4 x /26 segments to enable more advanced network topologies.
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    This CIDR block supports up to{" "}
-                    <span className="font-medium text-foreground">{capacity}</span> zPods.
-                  </p>
-                  <div className="space-y-1 pt-1">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-muted-foreground">Deployed</span>
-                      <span>{zpodCount} / {capacity} zPods</span>
-                    </div>
-                    <Progress value={Math.round((zpodCount / capacity) * 100)} className="h-1.5" />
-                  </div>
-                </div>
-              </HoverCardContent>
-            </HoverCard>
-          ) : (
-            <span className="text-sm">{networks}</span>
-          )}
-        </div>
-      </div>
+    <div className="flex items-baseline justify-between gap-4 border-t border-border py-2.5 text-[13px]">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="min-w-0 truncate text-right font-mono text-xs">{value}</span>
     </div>
   )
 }
@@ -468,92 +442,182 @@ function EndpointEditDialog({
 
 // --- Main Page ---
 
-export function EndpointsPage() {
-  const {
-    fetchEndpoints,
-    fetchZpods,
-    deleteEndpoint,
-    fetchEndpointPermissions,
-    fetchUsers,
-    fetchPermissionGroups,
-  } = useApi()
+/** An endpoint's subnet pool: the /24s its zPods hold against what the pool holds */
+function subnetUse(ep: EndpointFull, zpodCount: number): { used: number; capacity: number | null } {
+  return { used: zpodCount, capacity: parseCidrCapacity(ep.endpoints.network.networks) }
+}
+
+const ago = (ts: string | null | undefined) => (ts ? formatDateTime(ts) : "never")
+
+/** The last vCenter / NSX connection check, from usage_collect (superadmins) */
+function HealthLine({ h }: { h: EndpointSummary["health"] | undefined }) {
+  if (!h) return <span className="text-xs text-muted-foreground">Connection not checked yet (checked by usage collection)</span>
+  const part = (label: string, ok: boolean | null, version: string | null, error: string | null, partial?: boolean) => (
+    <span className="inline-flex items-center gap-1">
+      <span className={cn("h-1.5 w-1.5 rounded-full", ok === null ? "bg-[#6c7086]" : !ok ? "bg-[#f38ba8]" : partial ? "bg-[#f9e2af]" : "bg-[#a6e3a1]")} />
+      {label} {(version ?? (ok === false ? error : "—"))?.replace(/ build \d+$/, "").replace(/^(\d+\.\d+\.\d+(?:\.\d+)?)\.[\d.]+$/, "$1")}
+    </span>
+  )
+  return (
+    <StatHint
+      hint={
+        <HintCard
+          title="Connection check"
+          rows={[
+            { label: "vCenter", value: h.vcenter_ok === null ? "not checked" : h.vcenter_ok ? `reachable · ${h.vcenter_version ?? ""}` : (h.vcenter_error ?? "unreachable"), color: h.vcenter_ok ? "#a6e3a1" : "#f38ba8" },
+            ...(h.vcenter_ok && h.vcenter_partial ? [{ label: "partly read", value: h.vcenter_partial, color: "#f9e2af" }] : []),
+            { label: "checked", value: ago(h.vcenter_checked_at) },
+            { label: "NSX", value: h.nsx_ok === null ? "not checked" : h.nsx_ok ? `reachable · ${h.nsx_version ?? ""}` : (h.nsx_error ?? "unreachable"), color: h.nsx_ok ? "#a6e3a1" : h.nsx_ok === false ? "#f38ba8" : undefined },
+            { label: "checked", value: ago(h.nsx_checked_at) },
+            { label: "", value: "vCenter every 5 minutes, NSX every 15, while usage collection is on" },
+          ]}
+        />
+      }
+      className="inline-flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground"
+    >
+      {part("vCenter", h.vcenter_ok, h.vcenter_version, h.vcenter_error, !!h.vcenter_partial)}
+      {part("NSX", h.nsx_ok, h.nsx_version, h.nsx_error)}
+      <span>checked {h.vcenter_checked_at ? timeAgo(h.vcenter_checked_at) : "never"}</span>
+    </StatHint>
+  )
+}
+
+const loadColor = (pct: number | null | undefined) => (pct == null ? "#7f849c" : pct >= 85 ? "#f38ba8" : pct >= 70 ? "#fab387" : pct >= 50 ? "#f9e2af" : "#a6e3a1")
+
+/** The list card's tiles: load against capacity, zPods, hosts, subnets, contention */
+function EndpointTiles({ ep, sum, zpodCount, onOpen }: { ep: EndpointFull; sum: EndpointSummary | undefined; zpodCount: number; onOpen: (tab: string, focus: string) => void }) {
+  const navigate = useNavigate()
+  const sub = subnetUse(ep, zpodCount)
+  const lat = sum?.cpu_latency_max_pct ?? null
+  const latColor = lat == null ? "#7f849c" : lat >= 10 ? "#f38ba8" : lat >= 5 ? "#f9e2af" : "#a6e3a1"
+  const pctTile = (label: string, v: number | null | undefined, caption: string, hint: React.ReactNode, focus: string) => (
+    <StatTile
+      label={label}
+      color={loadColor(v)}
+      value={v == null ? "—" : Math.round(v)}
+      unit={v == null ? undefined : "%"}
+      caption={caption}
+      bar={v == null ? undefined : { value: v, of: 100, hint }}
+      onClick={() => onOpen("usage", focus)}
+    />
+  )
+  return (
+    <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
+      {pctTile("CPU", sum?.cpu_demand_pct, "demand of capacity", <HintCard title="CPU" rows={[{ label: "demand of the cluster's capacity", value: `${sum?.cpu_demand_pct ?? "—"}%` }, { label: "sampled", value: ago(sum?.sampled_at) }]} />, "cpu")}
+      {pctTile("Memory", sum?.mem_consumed_pct, "consumed", <HintCard title="Memory" rows={[{ label: "consumed of the cluster's capacity", value: `${sum?.mem_consumed_pct ?? "—"}%` }]} />, "memory")}
+      {pctTile(
+        "Datastore",
+        sum?.ds_used_pct,
+        sum?.ds_capacity_gb ? `used of ${formatGb(sum.ds_capacity_gb)}` : "used",
+        <HintCard title={ep.endpoints.compute.storage_datastore} rows={[{ label: "used", value: `${sum?.ds_used_pct ?? "—"}%` }, { label: "capacity", value: sum?.ds_capacity_gb ? formatGb(sum.ds_capacity_gb) : "—" }]} />,
+        "storage",
+      )}
+      <StatTile label="zPods" color="#89b4fa" value={zpodCount} caption="open filtered list" bar={{ value: zpodCount, of: Math.max(zpodCount, sub.capacity ?? zpodCount, 1) }} onClick={() => navigate(`/zpods?endpoint=${encodeURIComponent(ep.name)}`)} />
+      <StatTile
+        label="Hosts"
+        color={sum && sum.hosts_maintenance ? "#f9e2af" : "#a6e3a1"}
+        value={sum ? sum.hosts_connected - sum.hosts_maintenance : "—"}
+        unit={sum ? `/ ${sum.hosts}` : undefined}
+        caption={sum ? (sum.hosts_maintenance ? `${sum.hosts_maintenance} in maintenance` : "all connected") : "not sampled"}
+        bar={sum ? { value: sum.hosts_connected - sum.hosts_maintenance, of: Math.max(1, sum.hosts) } : undefined}
+        hint={sum ? <HintCard title="Hosts" rows={[{ label: "connected", value: sum.hosts_connected }, { label: "in maintenance", value: sum.hosts_maintenance }, { label: "in the cluster", value: sum.hosts }]} /> : undefined}
+        onClick={() => onOpen("usage", "hosts")}
+      />
+      <StatTile
+        label="Subnets"
+        color={sub.capacity ? loadColor((sub.used / sub.capacity) * 100) : "#7f849c"}
+        value={sub.used}
+        unit={sub.capacity ? `/ ${sub.capacity}` : undefined}
+        caption="/24 in use of the pool"
+        bar={sub.capacity ? { value: sub.used, of: sub.capacity, hint: <HintCard title={`Pool ${ep.endpoints.network.networks}`} rows={[{ label: "/24 held by zPods", value: sub.used }, { label: "/24 in the pool", value: sub.capacity }]} /> } : undefined}
+        onClick={() => onOpen("networks", "networks")}
+      />
+      <StatTile
+        label="Contention"
+        color={latColor}
+        value={lat == null ? "—" : lat.toFixed(1)}
+        unit={lat == null ? undefined : "%"}
+        caption="worst host CPU latency, 1 h"
+        bar={lat == null ? undefined : { value: Math.min(lat, 20), of: 20 }}
+        hint={<HintCard title="CPU contention, last hour" rows={[{ label: "worst host", value: sum?.cpu_latency_worst_host ?? "—" }, { label: "CPU latency (ready, co-stop, HT)", value: lat == null ? "—" : `${lat.toFixed(2)}%`, color: latColor }, { label: "", value: "under 5% fine, 10% and over: contention" }]} />}
+        onClick={() => onOpen("usage", "contention")}
+      />
+    </div>
+  )
+}
+
+/** The data both endpoint pages need, polled */
+function useEndpointsData() {
+  const { fetchEndpoints, fetchZpods, fetchEndpointsSummary } = useApi()
   const isSuperadmin = useAuthStore((s) => s.user?.superadmin ?? false)
   const [endpoints, setEndpoints] = useState<EndpointFull[]>([])
   const [zpods, setZpods] = useState<Zpod[]>([])
-  // Access management is superadmin-only, so none of this is fetched otherwise
-  const [permissions, setPermissions] = useState<Record<number, EndpointPermissionView[]>>({})
-  const [allUsers, setAllUsers] = useState<User[]>([])
-  const [allGroups, setAllGroups] = useState<PermissionGroup[]>([])
+  const [summary, setSummary] = useState<Map<number, EndpointSummary>>(new Map())
   const [loading, setLoading] = useState(true)
-  // ?endpoint=<id>, from an endpoint link on the zPods page: scroll to it and flash it
-  const flashEndpoint = useFlashFocus("endpoint", !loading)
-  const [createDialogOpen, setCreateDialogOpen] = useState(false)
-
-  // Edit dialog
-  const [editTarget, setEditTarget] = useState<EndpointFull | null>(null)
-
-  // Delete confirmation
-  const [deleteTarget, setDeleteTarget] = useState<EndpointFull | null>(null)
-  const [deleting, setDeleting] = useState(false)
-
-  const { sorted } = useSort(endpoints, "name")
-
-  const loadAccess = useCallback(
-    async (eps: EndpointFull[]) => {
-      if (!isSuperadmin) return
-      const entries = await Promise.all(
-        eps.map(async (ep) => [ep.id, await fetchEndpointPermissions(ep.id).catch(() => [])] as const)
-      )
-      setPermissions(Object.fromEntries(entries))
-      fetchUsers().then(setAllUsers).catch(() => {})
-      fetchPermissionGroups().then(setAllGroups).catch(() => {})
-    },
-    [isSuperadmin, fetchEndpointPermissions, fetchUsers, fetchPermissionGroups]
-  )
-
-  const loadData = useCallback(() => {
-    fetchEndpoints()
-      .then((eps) => {
-        setEndpoints(eps)
-        return loadAccess(eps)
-      })
-      .catch(() => {})
+  const load = useCallback(() => {
+    fetchEndpoints().then(setEndpoints).catch(() => {})
     fetchZpods().then(setZpods).catch(() => {})
-  }, [fetchEndpoints, fetchZpods, loadAccess])
-
+    if (isSuperadmin) fetchEndpointsSummary().then((s) => setSummary(new Map(s.map((x) => [x.endpoint_id, x])))).catch(() => {})
+  }, [fetchEndpoints, fetchZpods, fetchEndpointsSummary, isSuperadmin])
   useEffect(() => {
-    Promise.all([
-      fetchEndpoints().then((eps) => {
-        setEndpoints(eps)
-        return loadAccess(eps)
-      }),
-      fetchZpods().then(setZpods),
-    ])
+    Promise.all([fetchEndpoints().then(setEndpoints), fetchZpods().then(setZpods)])
       .catch(() => toast.error("Failed to fetch endpoints"))
       .finally(() => setLoading(false))
-  }, [fetchEndpoints, fetchZpods, loadAccess])
+    if (isSuperadmin) fetchEndpointsSummary().then((s) => setSummary(new Map(s.map((x) => [x.endpoint_id, x])))).catch(() => {})
+  }, [fetchEndpoints, fetchZpods, fetchEndpointsSummary, isSuperadmin])
+  usePolling(load)
+  return { endpoints, zpods, summary, loading, reload: load, isSuperadmin }
+}
 
-  usePolling(loadData)
+/** Delete, or why it can't be deleted: the zPods still on it */
+function DeleteEndpointButton({ ep, epZpods, onDelete }: { ep: EndpointFull; epZpods: Zpod[]; onDelete: (ep: EndpointFull) => void }) {
+  if (!epZpods.length)
+    return (
+      <Button variant="outline" size="sm" className="gap-1.5 text-destructive hover:text-destructive" onClick={() => onDelete(ep)}>
+        <Trash2 className="h-3.5 w-3.5" />
+        Delete
+      </Button>
+    )
+  return (
+    <HoverCard>
+      <HoverCardTrigger asChild>
+        <span>
+          <Button variant="outline" size="sm" className="gap-1.5" disabled>
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete
+          </Button>
+        </span>
+      </HoverCardTrigger>
+      <HoverCardContent className="min-w-[220px] px-3 py-2.5" side="left">
+        <p className="text-sm font-semibold">Cannot delete {ep.name}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {epZpods.length} zPod{epZpods.length > 1 ? "s" : ""} deployed on it:
+        </p>
+        <div className="mt-1.5 space-y-0.5">
+          {epZpods.map((z) => (
+            <Link key={z.id} to={`/zpods/${z.id}`} className="flex items-center gap-1.5 text-xs text-[#cdd6f4] hover:text-[#94e2d5]">
+              <Server className="h-3 w-3 text-[#94e2d5]" />
+              {z.name}
+            </Link>
+          ))}
+        </div>
+      </HoverCardContent>
+    </HoverCard>
+  )
+}
 
-  function zpodsForEndpoint(epId: number): Zpod[] {
-    return zpods.filter((z) => z.endpoint?.id === epId)
-  }
+export function EndpointsPage() {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const { endpoints, zpods, summary, loading, reload, isSuperadmin } = useEndpointsData()
+  const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const { sorted } = useSort(endpoints, "name")
 
-  async function handleDelete() {
-    if (!deleteTarget) return
-    setDeleting(true)
-    try {
-      await deleteEndpoint(deleteTarget.id)
-      toast.success(`Endpoint "${deleteTarget.name}" deleted`)
-      setDeleteTarget(null)
-      loadData()
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to delete endpoint"
-      toast.error("Failed to delete endpoint", { description: msg })
-    } finally {
-      setDeleting(false)
-    }
-  }
+  // old links (?endpoint=<id>, from before the detail page) open the endpoint's page
+  const legacy = searchParams.get("endpoint")
+  useEffect(() => {
+    if (legacy) navigate(`/endpoints/${legacy}`, { replace: true })
+  }, [legacy, navigate])
 
   if (loading) {
     return (
@@ -566,236 +630,248 @@ export function EndpointsPage() {
 
   return (
     <>
-    <div className="space-y-6">
-      <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-bold tracking-tight">Endpoints</h1>
-        <Badge variant="outline">{endpoints.length} total</Badge>
-        {isSuperadmin && (
-          <Button
-            size="sm"
-            className="ml-auto"
-            onClick={() => setCreateDialogOpen(true)}
-          >
-            <Plus className="mr-1 h-4 w-4" />
-            Add Endpoint
-          </Button>
+      <div className="space-y-6">
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight">Endpoints</h1>
+          <Badge variant="outline">{endpoints.length} total</Badge>
+          {isSuperadmin && (
+            <Button size="sm" className="ml-auto" onClick={() => setCreateDialogOpen(true)}>
+              <Plus className="mr-1 h-4 w-4" />
+              Add Endpoint
+            </Button>
+          )}
+        </div>
+
+        {endpoints.length === 0 ? (
+          <Card>
+            <CardContent className="py-8">
+              <p className="text-center text-sm text-muted-foreground">No endpoints found</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-8">
+            {sorted.map((ep) => {
+              const epZpods = zpods.filter((z) => z.endpoint?.id === ep.id)
+              const open = (tab: string, focus?: string) =>
+                navigate(`/endpoints/${ep.id}${tab === "overview" ? "" : `?tab=${tab}`}${focus ? `&focus=${focus}` : ""}`)
+              return (
+                <section key={ep.id} id={`endpoint-${ep.id}`} className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-wrap items-center gap-3">
+                      <Link to={`/endpoints/${ep.id}`} className="text-lg font-semibold hover:underline">
+                        {ep.name}
+                      </Link>
+                      <StatusBadge status={ep.status} />
+                      <span className="text-[13px] text-muted-foreground">
+                        {ep.description || `${ep.endpoints.compute.driver} · ${ep.endpoints.network.driver}`}
+                        {summary.get(ep.id)?.hosts ? ` · ${summary.get(ep.id)!.hosts} hosts` : ""}                      </span>
+                    </div>
+                    {isSuperadmin && (
+                      <span className="rounded-md border border-border px-2.5 py-1">
+                        <HealthLine h={summary.get(ep.id)?.health} />
+                      </span>
+                    )}
+                  </div>
+                  {isSuperadmin ? (
+                    <EndpointTiles ep={ep} sum={summary.get(ep.id)} zpodCount={epZpods.length} onOpen={open} />
+                  ) : (
+                    // Usage figures are superadmin only, and the zPod list only holds the user's own: one true tile
+                    <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
+                      <StatTile label="Your zPods" color="#89b4fa" value={epZpods.length} caption="open filtered list" onClick={() => navigate(`/zpods?endpoint=${encodeURIComponent(ep.name)}`)} />
+                    </div>
+                  )}
+                </section>
+              )
+            })}
+          </div>
         )}
       </div>
 
-      {endpoints.length === 0 ? (
-        <Card>
-          <CardContent className="py-8">
-            <p className="text-center text-sm text-muted-foreground">
-              No endpoints found
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-4">
-          {sorted.map((ep) => {
-            const epZpods = zpodsForEndpoint(ep.id)
-            const hasZpods = epZpods.length > 0
+      <EndpointCreateDialog open={createDialogOpen} onOpenChange={setCreateDialogOpen} onCreateComplete={reload} />
+    </>
+  )
+}
 
-            return (
-            <Card
-              key={ep.id}
-              id={`endpoint-${ep.id}`}
-              className={cn("transition-shadow duration-500", String(ep.id) === flashEndpoint && FLASH_CARD)}
-            >
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <Server className="h-4 w-4" />
-                    {ep.name}
-                  </CardTitle>
-                  <div className="flex items-center gap-2">
-                    {isSuperadmin && (
-                      <div className="flex items-center gap-1">
-                        <IconTooltip label="Verify & update passwords">
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            className="h-7 w-7"
-                            onClick={() => setEditTarget(ep)}
-                          >
-                            <KeyRound className="h-3.5 w-3.5" />
-                          </Button>
-                        </IconTooltip>
+const ENDPOINT_TABS = [
+  { key: "overview", label: "Overview" },
+  { key: "networks", label: "Networks" },
+  { key: "usage", label: "Usage" },
+  { key: "permissions", label: "Permissions" },
+] as const
+type EndpointTab = (typeof ENDPOINT_TABS)[number]["key"]
 
-                        {hasZpods ? (
-                          <HoverCard>
-                            <HoverCardTrigger asChild>
-                              <span>
-                                <Button
-                                  variant="outline"
-                                  size="icon"
-                                  className="h-7 w-7"
-                                  disabled
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              </span>
-                            </HoverCardTrigger>
-                            <HoverCardContent className="w-auto min-w-[200px] px-4 py-3 bg-[#181825] border-[#313244]" side="left">
-                              <p className="text-sm font-bold text-zinc-100">
-                                Cannot delete endpoint
-                              </p>
-                              <p className="text-xs text-zinc-400 mt-1">
-                                {epZpods.length} zPod{epZpods.length > 1 ? "s" : ""} deployed
-                              </p>
-                              <p className="text-xs font-medium text-zinc-400 mt-3 mb-1">zPods:</p>
-                              <div className="ml-2">
-                                {epZpods.map((z, i) => (
-                                  <div
-                                    key={z.id}
-                                    className="flex items-center min-h-[28px] text-sm"
-                                  >
-                                    <div className="flex flex-col items-center w-0.5 shrink-0 self-stretch">
-                                      <div className={`flex-1 w-full${i === 0 ? "" : " bg-zinc-600/60"}`} />
-                                      <span className="h-[5px] w-[5px] rounded-full bg-zinc-400 shrink-0" />
-                                      <div className={`flex-1 w-full${i === epZpods.length - 1 ? "" : " bg-zinc-600/60"}`} />
-                                    </div>
-                                    <span className="w-3.5 border-t border-zinc-500/70 shrink-0" />
-                                    <Link
-                                      to={`/zpods/${z.id}`}
-                                      className="flex items-center gap-1.5 ml-1.5 text-zinc-300 hover:text-[#94e2d5] transition-colors"
-                                    >
-                                      <Server className="h-3 w-3 text-[#94e2d5]" />
-                                      {z.name}
-                                    </Link>
-                                  </div>
-                                ))}
-                              </div>
-                            </HoverCardContent>
-                          </HoverCard>
-                        ) : (
-                          <IconTooltip label="Delete endpoint">
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              className="h-7 w-7 text-destructive hover:text-destructive"
-                              onClick={() => setDeleteTarget(ep)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </IconTooltip>
-                        )}
-                      </div>
-                    )}
-                    {ep.status === "ACTIVE" ? (
-                      <Badge variant="default" className="gap-1">
-                        <CheckCircle2 className="h-3 w-3" />
-                        Active
-                      </Badge>
-                    ) : (
-                      <Badge variant="secondary" className="gap-1">
-                        <XCircle className="h-3 w-3" />
-                        {ep.status}
-                      </Badge>
-                    )}
-                  </div>
+/** One endpoint: its configuration, networks, usage and permissions in tabs (usage and permissions: superadmins) */
+export function EndpointDetailPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const { deleteEndpoint, fetchEndpointPermissions, fetchUsers, fetchPermissionGroups } = useApi()
+  const { endpoints, zpods, summary, loading, reload, isSuperadmin } = useEndpointsData()
+  const tabs = ENDPOINT_TABS.filter((t) => isSuperadmin || (t.key !== "usage" && t.key !== "permissions"))
+  const [tab, setTab] = useTabParam<EndpointTab>(tabs)
+  // The Subnets tile on the list: the usage sections flash from EndpointUsage itself
+  const flash = useFlashFocus("focus", tab === "networks" && !loading)
+  const [permissions, setPermissions] = useState<EndpointPermissionView[]>([])
+  const [allUsers, setAllUsers] = useState<User[]>([])
+  const [allGroups, setAllGroups] = useState<PermissionGroup[]>([])
+  const [editTarget, setEditTarget] = useState<EndpointFull | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<EndpointFull | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const ep = endpoints.find((e) => String(e.id) === id)
+
+  const loadAccess = useCallback(() => {
+    if (!isSuperadmin || !id) return
+    fetchEndpointPermissions(Number(id)).then(setPermissions).catch(() => {})
+    fetchUsers().then(setAllUsers).catch(() => {})
+    fetchPermissionGroups().then(setAllGroups).catch(() => {})
+  }, [isSuperadmin, id, fetchEndpointPermissions, fetchUsers, fetchPermissionGroups])
+  useEffect(() => {
+    loadAccess()
+  }, [loadAccess])
+
+  async function handleDelete() {
+    if (!deleteTarget) return
+    setDeleting(true)
+    try {
+      await deleteEndpoint(deleteTarget.id)
+      toast.success(`Endpoint "${deleteTarget.name}" deleted`)
+      navigate("/endpoints")
+    } catch (err: unknown) {
+      toast.error("Failed to delete endpoint", { description: err instanceof Error ? err.message : undefined })
+    } finally {
+      setDeleting(false)
+      setDeleteTarget(null)
+    }
+  }
+
+  if (loading) return <Skeleton className="h-64" />
+  if (!ep)
+    return (
+      <Card>
+        <CardContent className="py-8 text-center text-sm text-muted-foreground">
+          No endpoint {id}. <Link to="/endpoints" className="text-primary hover:underline">All endpoints</Link>
+        </CardContent>
+      </Card>
+    )
+  const epZpods = zpods.filter((z) => z.endpoint?.id === ep.id)
+  const sum = summary.get(ep.id)
+  const value = (v: string, hint?: React.ReactNode) => (hint ? <StatHint hint={hint}>{v}</StatHint> : v)
+
+  return (
+    <>
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <Link to="/endpoints" aria-label="All endpoints" className="text-muted-foreground hover:text-foreground">
+                <ArrowLeft className="h-4 w-4" />
+              </Link>
+              <h1 className="text-2xl font-bold tracking-tight">{ep.name}</h1>
+              <StatusBadge status={ep.status} />
+              {isSuperadmin && <HealthLine h={sum?.health} />}
+            </div>
+            {ep.description && <p className="pl-7 text-sm text-muted-foreground">{ep.description}</p>}
+          </div>
+          {isSuperadmin && (
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setEditTarget(ep)}>
+                <KeyRound className="h-3.5 w-3.5" />
+                Verify &amp; update passwords
+              </Button>
+              <DeleteEndpointButton ep={ep} epZpods={epZpods} onDelete={setDeleteTarget} />
+            </div>
+          )}
+        </div>
+
+        <PageTabs tabs={tabs} value={tab} onChange={setTab} label="Endpoint" />
+
+        {tab === "overview" && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardContent className="pt-4">
+                <div className="mb-2 flex items-center gap-2">
+                  <span className="font-semibold">Compute</span>
+                  <span className="rounded border border-[#89b4fa]/30 bg-[#89b4fa]/15 px-1.5 text-[11px] text-[#89b4fa]">{ep.endpoints.compute.driver}</span>
                 </div>
-                {ep.description && (
-                  <p className="text-sm text-muted-foreground">
-                    {ep.description}
-                  </p>
-                )}
-              </CardHeader>
-              <CardContent>
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <div>
-                    <div className="flex items-center gap-2 mb-2">
-                      <Cpu className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span className="text-sm font-medium">Compute</span>
-                      <Badge variant="outline" className="text-xs bg-[#89b4fa]/15 text-[#89b4fa] border-[#89b4fa]/30">
-                        {ep.endpoints.compute.driver}
-                      </Badge>
-                    </div>
-                    <div className="ml-5 space-y-0">
-                      <DetailRow label="Host" value={ep.endpoints.compute.hostname} />
-                      <DetailRow label="Datacenter" value={ep.endpoints.compute.datacenter} />
-                      <DetailRow label="Resource Pool" value={ep.endpoints.compute.resource_pool} />
-                      <DetailRow label="Datastore" value={ep.endpoints.compute.storage_datastore} />
-                      <DetailRow label="VM Folder" value={ep.endpoints.compute.vmfolder} />
-                      {ep.endpoints.compute.vds && (
-                        <DetailRow label="VDS" value={ep.endpoints.compute.vds} />
-                      )}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 mb-2">
-                      <Network className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span className="text-sm font-medium">Network</span>
-                      <Badge variant="outline" className="text-xs bg-[#89b4fa]/15 text-[#89b4fa] border-[#89b4fa]/30">
-                        {ep.endpoints.network.driver}
-                      </Badge>
-                    </div>
-                    <div className="ml-5 space-y-0">
-                      <DetailRow label="Host" value={ep.endpoints.network.hostname} />
-                      <NetworksCidrRow
-                        networks={ep.endpoints.network.networks}
-                        zpodCount={epZpods.length}
-                      />
-                      <DetailRow label="Transport Zone" value={ep.endpoints.network.transportzone} />
-                      <DetailRow label="Edge Cluster" value={ep.endpoints.network.edgecluster} />
-                      <DetailRow label="T0" value={ep.endpoints.network.t0} />
-                    </div>
-                  </div>
-                </div>
-                {isSuperadmin && (
-                  <>
-                    <Separator className="my-4" />
-                    <EndpointPermissions
-                      endpoint={ep}
-                      permissions={permissions[ep.id] ?? []}
-                      allUsers={allUsers}
-                      allGroups={allGroups}
-                      onChanged={loadData}
-                    />
-                  </>
-                )}
-                <Separator className="my-4" />
-                <EndpointNetworks endpoint={ep} zpods={epZpods} />
+                <ConfigRow label="Host" value={value(ep.endpoints.compute.hostname, sum?.health ? <HintCard title="vCenter" rows={[{ label: "version", value: sum.health.vcenter_version ?? "—" }, { label: "reachable", value: sum.health.vcenter_ok ? "yes" : "no", color: sum.health.vcenter_ok ? "#a6e3a1" : "#f38ba8" }]} /> : undefined)} />
+                <ConfigRow label="Datacenter" value={ep.endpoints.compute.datacenter} />
+                <ConfigRow label="Resource Pool" value={value(ep.endpoints.compute.resource_pool, sum ? <HintCard title="Cluster" rows={[{ label: "hosts", value: `${sum.hosts_connected} connected, ${sum.hosts_maintenance} in maintenance` }]} /> : undefined)} />
+                <ConfigRow label="Datastore" value={value(ep.endpoints.compute.storage_datastore, sum?.ds_capacity_gb ? <HintCard title="Datastore" rows={[{ label: "capacity", value: formatGb(sum.ds_capacity_gb) }, { label: "used", value: `${sum.ds_used_pct}%` }]} /> : undefined)} />
+                <ConfigRow label="VM Folder" value={ep.endpoints.compute.vmfolder} />
+                {ep.endpoints.compute.vds && <ConfigRow label="VDS" value={ep.endpoints.compute.vds} />}
               </CardContent>
             </Card>
-            )
-          })}
-        </div>
+            <Card>
+              <CardContent className="pt-4">
+                <div className="mb-2 flex items-center gap-2">
+                  <span className="font-semibold">Network</span>
+                  <span className="rounded border border-[#89b4fa]/30 bg-[#89b4fa]/15 px-1.5 text-[11px] text-[#89b4fa]">{ep.endpoints.network.driver}</span>
+                </div>
+                <ConfigRow label="Host" value={value(ep.endpoints.network.hostname, sum?.health ? <HintCard title="NSX" rows={[{ label: "version", value: sum.health.nsx_version ?? "—" }, { label: "reachable", value: sum.health.nsx_ok == null ? "not checked" : sum.health.nsx_ok ? "yes" : (sum.health.nsx_error ?? "no"), color: sum.health.nsx_ok ? "#a6e3a1" : "#f38ba8" }]} /> : undefined)} />
+                <ConfigRow
+                  label="Networks"
+                  value={value(ep.endpoints.network.networks, parseCidrCapacity(ep.endpoints.network.networks) ? <HintCard title="zPod network capacity" rows={[{ label: "one /24 per zPod; /24 in the pool", value: parseCidrCapacity(ep.endpoints.network.networks)! }, { label: "deployed", value: epZpods.length }]} /> : undefined)}
+                />
+                <ConfigRow label="Transport Zone" value={ep.endpoints.network.transportzone} />
+                <ConfigRow label="Edge Cluster" value={ep.endpoints.network.edgecluster} />
+                <ConfigRow label="T0" value={ep.endpoints.network.t0} />
+              </CardContent>
+            </Card>
+          </div>
+        )}
+        {tab === "networks" && (
+          <Card id="focus-networks" className={cn("transition-shadow", flash === "networks" && FLASH_CARD)}>
+            <CardContent className="pt-6">
+              <EndpointNetworks endpoint={ep} zpods={epZpods} />
+            </CardContent>
+          </Card>
+        )}
+        {tab === "usage" && isSuperadmin && <EndpointUsage endpointId={ep.id} />}
+        {tab === "permissions" && isSuperadmin && (
+          <Card>
+            <CardContent className="pt-6">
+              <EndpointPermissions
+                endpoint={ep}
+                permissions={permissions}
+                allUsers={allUsers}
+                allGroups={allGroups}
+                onChanged={() => {
+                  reload()
+                  loadAccess()
+                }}
+              />
+            </CardContent>
+          </Card>
+        )}
+      </div>
+
+      {editTarget && (
+        <EndpointEditDialog
+          endpoint={editTarget}
+          open={!!editTarget}
+          onOpenChange={(open) => {
+            if (!open) setEditTarget(null)
+          }}
+          onSaveComplete={reload}
+        />
       )}
-    </div>
 
-    <EndpointCreateDialog
-      open={createDialogOpen}
-      onOpenChange={setCreateDialogOpen}
-      onCreateComplete={loadData}
-    />
-
-    {/* Edit/Verify Dialog */}
-    {editTarget && (
-      <EndpointEditDialog
-        endpoint={editTarget}
-        open={!!editTarget}
-        onOpenChange={(open) => { if (!open) setEditTarget(null) }}
-        onSaveComplete={loadData}
+      <ConfirmationDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        title="Delete Endpoint"
+        description={
+          <>
+            Are you sure you want to delete <strong>{deleteTarget?.name}</strong>? This action cannot be undone.
+          </>
+        }
+        onConfirm={handleDelete}
+        loading={deleting}
+        confirmText="Delete"
+        destructive
+        icon={<Trash2 className="h-4 w-4" />}
       />
-    )}
-
-    {/* Delete Confirmation */}
-    <ConfirmationDialog
-      open={!!deleteTarget}
-      onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}
-      title="Delete Endpoint"
-      description={
-        <>
-          Are you sure you want to delete <strong>{deleteTarget?.name}</strong>? This action cannot be undone.
-        </>
-      }
-      onConfirm={handleDelete}
-      loading={deleting}
-      confirmText="Delete"
-      destructive
-      icon={<Trash2 className="h-4 w-4" />}
-    />
     </>
   )
 }

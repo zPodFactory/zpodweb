@@ -221,7 +221,7 @@ export function ZpodStorageCard({
         <CardContent>
           {unsupported ? (
             <div className="flex items-start gap-2 rounded-md border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs text-blue-700 dark:text-blue-300">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#89b4fa]" />
               <span>
                 Storage management needs zcore 13.7 with zboxapi 0.2.1 or later. {unsupported} STORAGE01 and NFS-01 work
                 as they always have.
@@ -275,7 +275,7 @@ export function ZpodStorageCard({
                   Export Folder
                 </Button>
               )}
-              <span title={diskRunning ? DISK_RUN_RUNNING : undefined}>
+              <span data-hint={diskRunning ? DISK_RUN_RUNNING : undefined}>
                 <Button variant="outline" size="sm" className="gap-1.5" disabled={diskRunning && !blanks.length} onClick={() => openAdd(null)}>
                   <Plus className="h-3.5 w-3.5" />
                   Add Storage
@@ -507,7 +507,7 @@ function UsageCell({ s }: { s: ZpodStorageView }) {
           </span>
         </div>
       </HoverCardTrigger>
-      <HoverCardContent side="top" className="w-auto min-w-[220px] border-[#313244] bg-[#181825] px-4 py-3">
+      <HoverCardContent side="top" className="min-w-[220px] border-[#45475a] bg-[#11111b] px-4 py-3">
         <div className="flex items-baseline justify-between gap-3">
           <p className="text-sm font-bold text-zinc-100">{s.name}</p>
           <span className={cn("font-mono text-xs", color.text, color.strong && "font-semibold")}>{pct.toFixed(1)}%</span>
@@ -571,7 +571,7 @@ function StorageRow({
           <span className="font-mono font-semibold">{s.name}</span>
           <StorageLayoutBadge layout={s.layout} />
           {s.folders.length > 0 && (
-            <Badge variant="outline" className="px-1.5 py-0 text-[10px]" title={`${exported} of ${s.folders.length} folders exported`}>
+            <Badge variant="outline" className="px-1.5 py-0 text-[10px]" data-hint={`${exported} of ${s.folders.length} folders exported`}>
               {exported}/{s.folders.length}
             </Badge>
           )}
@@ -762,7 +762,7 @@ function FolderRow({
               </DropdownMenuContent>
             </DropdownMenu>
           ) : isMaintainer && f.protected ? (
-            <span className="inline-flex h-7 w-7 items-center justify-center text-muted-foreground" title="Protected: the nested ESXi datastore">
+            <span className="inline-flex h-7 w-7 items-center justify-center text-muted-foreground" data-hint="Protected: the nested ESXi datastore">
               <Lock className="h-3.5 w-3.5" />
             </span>
           ) : (
@@ -788,7 +788,7 @@ function RemoveDiskButton({ disk, diskRunning, onRemove }: { disk: ZpodDiskView;
             ? "Its disk run is still going"
             : undefined
   return (
-    <span title={reason ?? "Detached and deleted in vCenter, with its data"}>
+    <span data-hint={reason ?? "Detached and deleted in vCenter, with its data"}>
       <Button
         size="sm"
         variant="outline"
@@ -983,7 +983,7 @@ function MountsBadge({
           {n}
         </span>
       </HoverCardTrigger>
-      <HoverCardContent side="top" align="start" className="w-auto min-w-[280px] max-w-[420px] border-[#313244] bg-[#181825] p-0">
+      <HoverCardContent side="top" align="start" className="min-w-[280px] border-[#45475a] bg-[#11111b] p-0">
         <div className="flex items-center gap-2 border-b border-[#313244] px-3 py-2">
           <PulseDot />
           <span className="text-sm font-medium">
@@ -1058,7 +1058,6 @@ function CopyShareButton({ zcoreFqdn, exp }: { zcoreFqdn: string; exp: ZpodNfsEx
       variant="ghost"
       size="icon"
       className="h-7 w-7 text-muted-foreground hover:text-foreground"
-      title={`Copy ${share}`}
       aria-label={`Copy the NFS share ${share}`}
       onClick={async () => {
         if (await copyToClipboard(share)) {

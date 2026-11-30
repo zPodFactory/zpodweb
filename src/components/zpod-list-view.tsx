@@ -27,62 +27,40 @@ import {
   extractComponentVersion,
   getComponentHex,
 } from "@/lib/component-colors"
+import { componentChips, type Chip } from "@/lib/zpod-chips"
 import { flattenProfileItems } from "@/lib/profile-utils"
 import { isInProgressStatus, statusHex } from "@/lib/status-colors"
 import { cn, formatDateTime } from "@/lib/utils"
 import { cidrToGateway, cidrToNetworkIp, cidrToVlanId, cidrToZcoreIp } from "@/lib/network-utils"
 import { isNotImplemented } from "@/lib/storage-utils"
 import { isBuilding, isZpodMaintainer, parentCidr, timeAgo, zpodBuildPct, zpodSetupStatus, zpodShowsProgress, zpodSubnets } from "@/lib/zpod-utils"
-import type { ProfileItem, User, Zpod, ZpodNetwork, ZpodStorageView } from "@/types"
+import type { ProfileItem, User, Zpod, ZpodFootprint, ZpodNetwork, ZpodStorageView } from "@/types"
+import { HintCard, StatHint } from "@/components/stats/stat-hint"
+import { ageColor } from "@/lib/age"
 
 type Steps = (ProfileItem | ProfileItem[])[]
 
 
-interface Chip {
-  uid: string
-  total: number
-  active: number
-}
-
-/** One chip per component uid, from the zPod's live components: the profile it came from may
- *  have changed since (another version, more or fewer VMs). Only while it builds does its profile
- *  add what is still to come, as pending chips; `active` is how many instances are up. */
-
-function componentChips(zpod: Zpod, steps: Steps): Chip[] {
-  const chips = new Map<string, Chip>()
-  const chip = (uid: string) => {
-    let c = chips.get(uid)
-    if (!c) chips.set(uid, (c = { uid, total: 0, active: 0 }))
-    return c
-  }
-  const deployed = new Map<string, number>()
-  for (const c of zpod.components ?? []) {
-    const uid = c.component.component_uid
-    deployed.set(uid, (deployed.get(uid) ?? 0) + 1)
-    if (c.status === "ACTIVE") chip(uid).active++
-    else chip(uid)
-  }
-  const planned = new Map<string, number>()
-  if (isBuilding(zpod.status)) {
-    for (const item of flattenProfileItems(steps)) {
-      chip(item.component_uid)
-      planned.set(item.component_uid, (planned.get(item.component_uid) ?? 0) + 1)
-    }
-  }
-  for (const c of chips.values()) c.total = Math.max(planned.get(c.uid) ?? 0, deployed.get(c.uid) ?? 0)
-  return [...chips.values()]
-}
-
 /** A quiet chip, so a zPod with many components does not drown its row: small type, a faint
  *  border and tint in the component's color, the version muted. */
-function ComponentChip({ chip, building }: { chip: Chip; building: boolean }) {
+export function ComponentChip({ chip, building }: { chip: Chip; building: boolean }) {
   const isZcore = extractComponentType(chip.uid) === "zcore"
   const hex = getComponentHex(chip.uid)
   const s = componentStyles(hex)
   const pending = building && chip.active < chip.total
   return (
+    <StatHint
+      hint={
+        <HintCard
+          title={<span className="font-mono">{chip.uid}</span>}
+          rows={[
+            { label: "active", value: `${chip.active} of ${chip.total}`, color: hex },
+            ...(pending ? [{ label: "still deploying", value: chip.total - chip.active }] : []),
+          ]}
+        />
+      }
+    >
     <span
-      title={chip.uid}
       className={cn(
         "inline-flex items-baseline gap-1 rounded border px-1.5 text-[11px] leading-[18px] whitespace-nowrap",
         isZcore && "border-amber-500/30 bg-amber-500/[0.06]",
@@ -100,16 +78,21 @@ function ComponentChip({ chip, building }: { chip: Chip; building: boolean }) {
         </span>
       )}
     </span>
+    </StatHint>
   )
 }
 
-function Meta({ icon: Icon, children, title }: { icon: typeof Server; children: React.ReactNode; title?: string }) {
-  return (
-    <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={title}>
+/** A zPods page row: the zPod with its footprint and age (see pages/zpods.tsx) */
+type ZpodRowLike = Zpod & { fp?: ZpodFootprint | null; age_days?: number }
+
+function Meta({ icon: Icon, children, hint }: { icon: typeof Server; children: React.ReactNode; hint?: React.ReactNode }) {
+  const body = (
+    <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
       <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
       {children}
     </span>
   )
+  return hint ? <StatHint hint={hint} className="block min-w-0">{body}</StatHint> : body
 }
 
 /** The zPods' storages, fetched when a hover card opens and kept a minute: hovering along the
@@ -162,7 +145,7 @@ function UsageBar({ used, size }: { used: number; size: number }) {
   const pct = size > 0 ? Math.min(100, Math.round((used / size) * 100)) : 0
   const color = pct >= 90 ? "#f38ba8" : pct >= 75 ? "#f9e2af" : "#a6e3a1"
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#313244]" title={`${pct}% used`}>
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#313244]" role="meter" aria-valuenow={pct} aria-label={`${pct}% used`}>
       <div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
     </div>
   )
@@ -207,7 +190,7 @@ function MiniNetworkDiagram({ zpod, t0 }: { zpod: Zpod; t0?: string }) {
     ...zpodVlans.map((n) => ({ n, vlan: vlanOf(n), name: n.name ?? `vlan${vlanOf(n)}`, color: ZPOD_NET_COLOR, user: false })),
     ...userNets.map((n) => ({ n, vlan: n.vlan_id, name: n.name ?? "user network", color: USER_NET_COLOR, user: true })),
   ].map((p, i) => ({ ...p, line: VLAN_GRADIENT[i % VLAN_GRADIENT.length] }))
-  const netLink = (cidr: string) => `/zpods/${zpod.id}?network=${encodeURIComponent(cidr)}`
+  const netLink = (cidr: string) => `/zpods/${zpod.id}?tab=networks&network=${encodeURIComponent(cidr)}`
   const showTitle = (cidr: string) => `Show ${cidr} in ${zpod.name}'s Networks table`
   const row = "flex h-5 items-center"
   // One of zcore's interfaces, in aligned columns and all in its trunk line's color: interface,
@@ -226,13 +209,13 @@ function MiniNetworkDiagram({ zpod, t0 }: { zpod: Zpod; t0?: string }) {
       <Link
         to={netLink(o.cidr)}
         className="group/net grid min-w-0 flex-1 grid-cols-[3rem_minmax(0,1fr)_5.25rem_6rem] items-baseline gap-x-1.5 pl-2 pr-2"
-        title={o.title ?? showTitle(o.cidr)}
+        aria-label={o.title ?? showTitle(o.cidr)}
       >
         <span className="font-mono text-[10px]" style={{ color: o.tap }}>
           {o.iface}
         </span>
         <span className="truncate" style={{ color: o.tap }}>{o.name}</span>
-        <span className="font-mono text-[10px]" style={{ color: o.tap }} title={`zcore's address on ${o.cidr}`}>
+        <span className="font-mono text-[10px]" style={{ color: o.tap }} data-hint={`zcore's address on ${o.cidr}`}>
           {o.ip}
         </span>
         <span
@@ -276,7 +259,7 @@ function MiniNetworkDiagram({ zpod, t0 }: { zpod: Zpod; t0?: string }) {
                 <div
                   data-uplink-label
                   className="flex h-3.5 items-center gap-1 whitespace-nowrap text-[10px] leading-3 text-muted-foreground"
-                  title="Physical network fabric, and the internet beyond"
+                  data-hint="Physical network fabric, and the internet beyond"
                 >
                   <Network className="h-3 w-3 shrink-0" aria-hidden />
                   physical network
@@ -285,7 +268,7 @@ function MiniNetworkDiagram({ zpod, t0 }: { zpod: Zpod; t0?: string }) {
                 <span
                   className="inline-flex max-w-[12rem] items-baseline rounded border px-1.5 text-[11px] leading-[14px]"
                   style={{ borderColor: `${T0_COLOR}66`, backgroundColor: `${T0_COLOR}14`, color: T0_COLOR }}
-                  title={t0 ? `NSX T0 ${t0}` : "NSX T0"}
+                  data-hint={t0 ? `NSX T0 ${t0}` : "NSX T0"}
                 >
                   <span className="truncate font-mono">{t0 || "T0"}</span>
                 </span>
@@ -366,11 +349,11 @@ export function ZpodDetails({ zpod, t0, alignOffset = 0 }: { zpod: Zpod; t0?: st
       align="start"
       alignOffset={alignOffset}
       data-zpod-card
-      className="w-[min(26rem,calc(100vw-2rem))] space-y-3 border-[#313244] bg-[#181825] p-4 text-xs shadow-lg shadow-black/30"
+      className="w-[min(26rem,calc(100vw-2rem))] space-y-3 border-[#45475a] bg-[#11111b] p-4 text-xs shadow-lg shadow-black/30"
     >
       <div>
         <div className="flex items-center justify-between gap-3">
-          <span ref={fitBesideUplink} className="min-w-0 truncate text-sm font-semibold" title={zpod.name}>
+          <span ref={fitBesideUplink} className="min-w-0 truncate text-sm font-semibold" data-hint={zpod.name}>
             {zpod.name}
           </span>
           <StatusBadge status={zpod.status} />
@@ -407,9 +390,9 @@ export function ZpodDetails({ zpod, t0, alignOffset = 0 }: { zpod: Zpod; t0?: st
           {storages.map((st) => (
             <div key={st.name} className="contents">
               <Link
-                to={`/zpods/${zpod.id}?storage=${encodeURIComponent(st.name)}`}
+                to={`/zpods/${zpod.id}?tab=storage&storage=${encodeURIComponent(st.name)}`}
                 className="truncate font-mono hover:text-[#89b4fa] hover:underline underline-offset-2"
-                title={`Open ${st.name} in ${zpod.name}'s Storage card`}
+                aria-label={`Open ${st.name} in ${zpod.name}'s Storage card`}
               >
                 {st.name}
               </Link>
@@ -427,8 +410,119 @@ export function ZpodDetails({ zpod, t0, alignOffset = 0 }: { zpod: Zpod; t0?: st
   )
 }
 
+const gbOf = (mb: number) => `${Math.round(mb / 1024)} GB`
+
+/** vCPU and memory allocated, coloured lighter to heavier across the rows shown (by vCPU), a bar
+ *  of memory consumed on the host against allocated, and the breakdown on hover */
+/** One section of the footprint card: a small heading over label / value rows, inside the card's
+ *  one grid so every section's values line up */
+function HintSection({ title, rows }: { title: string; rows: { label: string; value: string; color?: string; note?: string }[] }) {
+  return (
+    <>
+      <div className="col-span-3 pt-1.5 text-[10px] uppercase tracking-[0.06em] text-muted-foreground first:pt-0">{title}</div>
+        {rows.map((r) => (
+          <Fragment key={r.label}>
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: r.color ?? "transparent" }} />
+              {r.label}
+            </span>
+            <span className="text-right font-medium tabular-nums text-foreground">{r.value}</span>
+            <span className="text-[11px] text-muted-foreground">{r.note ?? ""}</span>
+          </Fragment>
+        ))}
+    </>
+  )
+}
+
+/** The footprint hover card: what is allocated, then what the host holds, then when it was read */
+function FootprintHint({ fp, color, pct }: { fp: ZpodFootprint; color: string; pct: number }) {
+  return (
+    <div className="space-y-2 whitespace-nowrap py-0.5">
+      <div className="font-medium text-foreground">Footprint now</div>
+      <div className="grid grid-cols-[auto_auto_auto] items-center gap-x-3 gap-y-0.5">
+      <HintSection
+        title="Allocated"
+        rows={[
+          { label: "vCPU", value: String(fp.vcpu), color, note: "powered-on VMs" },
+          { label: "Memory", value: gbOf(fp.vmem_mb) },
+          { label: "VMs on", value: `${fp.vms_on} / ${fp.vms}` },
+        ]}
+      />
+      <HintSection
+        title="Memory on the host"
+        rows={[
+          { label: "Consumed", value: gbOf(fp.mem_host_mb), color, note: `${Math.round(pct)}% of allocated` },
+          ...(fp.mem_guest_mb != null ? [{ label: "Active in guests", value: gbOf(fp.mem_guest_mb) }] : []),
+          ...(fp.mem_reclaimed_mb != null ? [{ label: "Reclaimed", value: gbOf(fp.mem_reclaimed_mb), color: fp.mem_reclaimed_mb > 0 ? "#fab387" : undefined, note: "balloon, swap, compression" }] : []),
+        ]}
+      />
+      </div>
+      <div className="border-t border-[#313244] pt-1 text-[11px] text-muted-foreground">read {fp.updated_at ? formatDateTime(fp.updated_at) : "—"}</div>
+    </div>
+  )
+}
+
+/** A zPod's networks as the zPods page shows them (list and table alike): its /24 as a link to its
+ *  Networks tab, how many subnets, and each user network routed globally, as a link too */
+export function ZpodNetworksSummary({ zpod }: { zpod: Zpod }) {
+  const subnets = zpodSubnets(zpod.networks ?? [])
+  const globalUserNets = (zpod.networks ?? []).filter((n) => n.kind === "user" && n.routing === "GLOBAL")
+  return (
+    <>
+    <Meta icon={Network}>
+      {subnets.length ? (
+        <Link
+          to={`/zpods/${zpod.id}?tab=networks&network=${encodeURIComponent(parentCidr(subnets))}`}
+          className="relative z-10 font-mono text-[#b4befe] underline-offset-2 hover:underline"
+          aria-label={`Show ${zpod.name}'s subnets in its Networks table`}
+        >
+          {parentCidr(subnets)}
+        </Link>
+      ) : (
+        <span className="font-mono">—</span>
+      )}
+      {subnets.length > 1 && <span className="text-muted-foreground/70">· {subnets.length} subnets</span>}
+    </Meta>
+    {/* pl-5: the icon's width and gap, so each subnet sits right under the /24 */}
+    {globalUserNets.map((n) => (
+      <div key={n.cidr} className="whitespace-nowrap pl-5 font-mono">
+        <Link
+          to={`/zpods/${zpod.id}?tab=networks&network=${encodeURIComponent(n.cidr)}`}
+          className="relative z-10 text-[#94e2d5] underline-offset-2 hover:underline"
+          aria-label={`User network${n.name ? ` ${n.name}` : ""}, routed globally: show it in ${zpod.name}'s Networks table`}
+        >
+          {n.cidr}
+        </Link>
+      </div>
+    ))}
+    </>
+  )
+}
+
+export function FootprintCell({ fp, heat }: { fp: ZpodFootprint | null | undefined; heat: (vcpu: number) => string | undefined }) {
+  if (!fp) return <span className="text-muted-foreground">—</span>
+  const color = heat(fp.vcpu) ?? "#a6e3a1"
+  const pct = fp.vmem_mb ? Math.min(100, (fp.mem_host_mb / fp.vmem_mb) * 100) : 0
+  return (
+    <StatHint
+      className="block w-[150px]"
+      hint={<FootprintHint fp={fp} color={color} pct={pct} />}
+    >
+      <span className="flex flex-col gap-1">
+        <span className="text-xs font-semibold tabular-nums" style={{ color }}>
+          {fp.vcpu} vCPU · {gbOf(fp.vmem_mb)}
+        </span>
+        <span className="h-[5px] overflow-hidden rounded-full bg-[#45475a]">
+          <span className="block h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
+        </span>
+        <span className="text-[11px] tabular-nums text-muted-foreground">{gbOf(fp.mem_host_mb)} consumed</span>
+      </span>
+    </StatHint>
+  )
+}
+
 /** The zPods page's Columns menu: the same choices decide what each row shows */
-export type ZpodListColumns = Record<"profile" | "endpoint" | "networks" | "owners" | "created", boolean>
+export type ZpodListColumns = Record<"profile" | "endpoint" | "networks" | "owners", boolean> & Partial<Record<"footprint" | "age", boolean>>
 
 interface ZpodListViewProps {
   zpods: Zpod[]
@@ -439,13 +533,17 @@ interface ZpodListViewProps {
   user: User | null
   onCopyPassword: (zpod: Zpod) => void
   onDestroy: (zpod: Zpod) => void
+  /** vCPU coloured lighter to heavier across the rows, as in the table */
+  heat?: (vcpu: number) => string | undefined
+  /** zpodfactory_zpod_old_days: the age turns amber from half of it, red from it; 0 never */
+  oldDays: number
 }
 
 /** The zPods as a list of rich rows: status accent, name and domain, the components it runs
  *  (colored as in the topology), its network, endpoint, owners and age, and the actions. */
-export function ZpodListView({ zpods, columns, profileSteps, t0ByEndpoint, user, onCopyPassword, onDestroy }: ZpodListViewProps) {
+export function ZpodListView({ zpods, columns, profileSteps, t0ByEndpoint, user, onCopyPassword, onDestroy, heat, oldDays }: ZpodListViewProps) {
   const navigate = useNavigate()
-  const details = columns.endpoint || columns.owners || columns.created
+  const details = columns.endpoint || columns.owners || columns.age
   // The zPod's summary opens from its networks only (under the cursor); a building zPod's
   // progress from anywhere else on its row. An active zPod's row opens nothing else: a card on
   // the whole row is too much while scanning the list
@@ -460,19 +558,15 @@ export function ZpodListView({ zpods, columns, profileSteps, t0ByEndpoint, user,
         const showProgress = zpodShowsProgress(zpod, total)
         const pct = zpodBuildPct(zpod, total)
         const chips = componentChips(zpod, steps)
-        const subnets = zpodSubnets(zpod.networks ?? [])
-        // User networks routed through the factory's T0: reachable from outside, worth seeing here
-        const globalUserNets = (zpod.networks ?? []).filter((n) => n.kind === "user" && n.routing === "GLOBAL")
         // The badge's own color, so the bar and the badge always agree
         const accent = statusHex(zpod.status)
         const rowBody = (
-          <div className="group relative overflow-hidden rounded-lg border bg-card transition-colors hover:border-[#89b4fa]/40 hover:bg-muted/30 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+          <div className="group relative overflow-hidden rounded-lg border bg-card transition-colors hover:bg-muted/40 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
             {/* The status, as a bar in the status badge's color: striped and moving while something
                 happens */}
             <div
               className={cn("absolute inset-y-0 left-0 w-1.5", isInProgressStatus(zpod.status) && "status-stripes")}
               style={{ backgroundColor: accent }}
-              title={zpod.status}
             />
             <span className="sr-only">Status: {zpod.status}</span>
             <div className="flex flex-col gap-3 py-3 pl-6 pr-3 md:flex-row md:items-start md:gap-5">
@@ -502,7 +596,7 @@ export function ZpodListView({ zpods, columns, profileSteps, t0ByEndpoint, user,
               <div className="min-w-0 flex-1 space-y-1.5">
                 {columns.profile && (
                 <>
-                <div className="flex items-center gap-1.5 text-xs text-muted-foreground" title="Profile">
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Layers className="h-3.5 w-3.5 shrink-0" />
                   <ProfileLink name={zpod.profile} className="font-medium text-foreground" />
                 </div>
@@ -517,53 +611,30 @@ export function ZpodListView({ zpods, columns, profileSteps, t0ByEndpoint, user,
                 )}
               </div>
 
-              {/* Where it runs: the zPod's /24 and the user networks routed globally, then endpoint, owners, age */}
-              {(columns.networks || details) && (
+              {/* Where it runs: the zPod's /24 and the user networks routed globally, its footprint,
+                  then endpoint, owners, age */}
+              {(columns.networks || columns.footprint || details) && (
               <div
-                className={cn(
-                  "grid shrink-0 gap-x-4 text-xs text-muted-foreground",
-                  // Sized to what the columns hold (a /24 with its subnet count; a short endpoint,
-                  // owner or age), so the details sit close to the actions; longer text truncates
-                  columns.networks && details
-                    ? "grid-cols-2 md:grid-cols-[220px_100px]"
-                    : columns.networks ? "md:w-[220px]" : "md:w-[100px]"
-                )}
+                className="grid shrink-0 grid-cols-2 gap-x-4 gap-y-2 text-xs text-muted-foreground md:grid-cols-[var(--zl-cols)]"
+                // Sized to what the columns hold (a /24 with its subnet count; the footprint; a short
+                // endpoint, owner or age), so the details sit close to the actions; longer text truncates
+                style={{ "--zl-cols": [columns.networks && "220px", columns.footprint && "150px", details && "100px"].filter(Boolean).join(" ") } as React.CSSProperties}
               >
                 {columns.networks && (
                 <HoverCard onOpenChange={card.onOpenChange}>
                 {/* Above the row's link (z-10), so resting anywhere on it opens the zPod's summary */}
                 <HoverCardTrigger asChild onPointerMove={card.onPointerMove}>
                 <div data-zpod-networks className="relative z-10 min-w-0 cursor-default space-y-1">
-                  <Meta icon={Network} title={subnets.map((n) => n.cidr).join("\n")}>
-                    {subnets.length ? (
-                      <Link
-                        to={`/zpods/${zpod.id}?network=${encodeURIComponent(parentCidr(subnets))}`}
-                        className="relative z-10 font-mono text-[#b4befe] underline-offset-2 hover:underline"
-                        title={`Show ${zpod.name}'s subnets in its Networks table`}
-                      >
-                        {parentCidr(subnets)}
-                      </Link>
-                    ) : (
-                      <span className="font-mono">—</span>
-                    )}
-                    {subnets.length > 1 && <span className="text-muted-foreground/70">· {subnets.length} subnets</span>}
-                  </Meta>
-                  {/* pl-5: the icon's width and gap, so each subnet sits right under the /24 */}
-                  {globalUserNets.map((n) => (
-                    <div key={n.cidr} className="whitespace-nowrap pl-5 font-mono">
-                      <Link
-                        to={`/zpods/${zpod.id}?network=${encodeURIComponent(n.cidr)}`}
-                        className="relative z-10 text-[#94e2d5] underline-offset-2 hover:underline"
-                        title={`User network${n.name ? ` ${n.name}` : ""}, routed globally: show it in ${zpod.name}'s Networks table`}
-                      >
-                        {n.cidr}
-                      </Link>
-                    </div>
-                  ))}
+                  <ZpodNetworksSummary zpod={zpod} />
                 </div>
                 </HoverCardTrigger>
                 <ZpodDetails zpod={zpod} t0={zpod.endpoint ? t0ByEndpoint?.get(zpod.endpoint.id) : undefined} alignOffset={card.alignOffset} />
                 </HoverCard>
+                )}
+                {columns.footprint && (
+                  <div className="relative z-10 min-w-0">
+                    <FootprintCell fp={(zpod as ZpodRowLike).fp} heat={heat ?? (() => undefined)} />
+                  </div>
                 )}
                 {details && (
                 <div className="min-w-0 space-y-1">
@@ -577,9 +648,19 @@ export function ZpodListView({ zpods, columns, profileSteps, t0ByEndpoint, user,
                       <OwnerLinks zpod={zpod} className="truncate" />
                     </Meta>
                   )}
-                  {columns.created && (
-                    <Meta icon={CalendarClock} title={formatDateTime(zpod.creation_date)}>
-                      <span className="tabular-nums">{timeAgo(zpod.creation_date)}</span>
+                  {columns.age && (
+                    <Meta
+                      icon={CalendarClock}
+                      hint={
+                        <div className="space-y-0.5 whitespace-nowrap py-0.5">
+                          <div className="text-[10px] uppercase tracking-[0.06em] text-muted-foreground">Created</div>
+                          <div className="font-medium tabular-nums text-foreground">{formatDateTime(zpod.creation_date)}</div>
+                        </div>
+                      }
+                    >
+                      <span className="tabular-nums" style={{ color: ageColor((zpod as ZpodRowLike).age_days ?? 0, oldDays) }}>
+                        {timeAgo(zpod.creation_date)}
+                      </span>
                     </Meta>
                   )}
                 </div>
@@ -598,7 +679,7 @@ export function ZpodListView({ zpods, columns, profileSteps, t0ByEndpoint, user,
                   </IconTooltip>
                   <IconTooltip label="View details">
                     <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => navigate(`/zpods/${zpod.id}`)} aria-label="View details">
-                      <Info className="h-3.5 w-3.5" />
+                      <Info className="h-3.5 w-3.5 text-[#89b4fa]" />
                     </Button>
                   </IconTooltip>
                   {isZpodMaintainer(zpod, user) && (

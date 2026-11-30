@@ -2,7 +2,19 @@ import { useCallback } from "react"
 import axios, { type AxiosInstance } from "axios"
 import { useTargetStore } from "@/stores/target-store"
 import { useAuthStore } from "@/stores/auth-store"
+import { displayTimeZone } from "@/lib/utils"
+import { setReportedPrefectUi } from "@/lib/prefect"
 import type {
+  AboutInfo,
+  AttentionItem,
+  AccessGraph,
+  UserActivity,
+  KnownSetting,
+  SettingRetention,
+  LibraryState,
+  ProfileUse,
+  EndpointSummary,
+  ZpodFootprint,
   User,
   UserWithToken,
   UserCreate,
@@ -38,6 +50,27 @@ import type {
   ProfileUpdate,
   ProfileItemCreate,
   Setting,
+  StatsOverview,
+  StatsRange,
+  EndpointUsageLive,
+  EndpointHosts,
+  EndpointHostsHistory,
+  EndpointUsageHistory,
+  ZpodsUsage,
+  ZpodUsage,
+  ZpodUsageHistory,
+  StatsZpods,
+  StatsUsers,
+  StatsLibrary,
+  LibraryStorageHistory,
+  HostStats,
+  HostHistory,
+  StatsEngine,
+  StatsEngineLive,
+  StatsEngineComponents,
+  ZpodEvent,
+  ZpodEventWithChildren,
+  ZpodEventsQuery,
   SettingCreate,
   SettingUpdate,
   EndpointFull,
@@ -109,6 +142,134 @@ export function useApi() {
     return data
   }, [getClient])
 
+  const fetchStatsOverview = useCallback(
+    async (range: StatsRange, tz: string, all = false): Promise<StatsOverview> => {
+      const client = getClient()
+      const { data } = await client.get<StatsOverview>("/stats/overview", { params: { range, tz, ...(all && { include_excluded: true }) } })
+      return data
+    },
+    [getClient]
+  )
+
+  const fetchStats = useCallback(
+    async <T,>(path: "zpods" | "users" | "library" | "engine" | "engine/components", range: StatsRange, tz: string, all = false): Promise<T> => {
+      const client = getClient()
+      const { data } = await client.get<T>(`/stats/${path}`, { params: { range, tz, ...(all && { include_excluded: true }) } })
+      return data
+    },
+    [getClient]
+  )
+  const fetchStatsZpods = useCallback((range: StatsRange, tz: string, all?: boolean) => fetchStats<StatsZpods>("zpods", range, tz, all), [fetchStats])
+  const fetchStatsUsers = useCallback((range: StatsRange, tz: string, all?: boolean) => fetchStats<StatsUsers>("users", range, tz, all), [fetchStats])
+  const fetchStatsLibrary = useCallback((range: StatsRange, tz: string, all?: boolean) => fetchStats<StatsLibrary>("library", range, tz, all), [fetchStats])
+  const fetchStatsEngine = useCallback((range: StatsRange, tz: string, all?: boolean) => fetchStats<StatsEngine>("engine", range, tz, all), [fetchStats])
+  const fetchStatsEngineComponents = useCallback(
+    (range: StatsRange, tz: string, all?: boolean) => fetchStats<StatsEngineComponents>("engine/components", range, tz, all),
+    [fetchStats]
+  )
+  /** Superadmins only */
+  const fetchStatsEngineLive = useCallback(async (): Promise<StatsEngineLive> => {
+    const client = getClient()
+    const { data } = await client.get<StatsEngineLive>("/stats/engine/live")
+    return data
+  }, [getClient])
+
+  /** Superadmins only */
+  const fetchEndpointUsageLive = useCallback(
+    async (endpointId: number): Promise<EndpointUsageLive> => {
+      const { data } = await getClient().get<EndpointUsageLive>(`/stats/endpoints/${endpointId}/live`)
+      return data
+    },
+    [getClient]
+  )
+  /** Superadmins only: each host at the latest collect */
+  const fetchEndpointHosts = useCallback(
+    async (endpointId: number): Promise<EndpointHosts> => {
+      const { data } = await getClient().get<EndpointHosts>(`/stats/endpoints/${endpointId}/hosts`)
+      return data
+    },
+    [getClient]
+  )
+  /** Superadmins only: each host's samples over a range, grouped by host name */
+  const fetchEndpointHostsHistory = useCallback(
+    async (endpointId: number, range: StatsRange): Promise<EndpointHostsHistory> => {
+      const tz = displayTimeZone()
+      const { data } = await getClient().get<EndpointHostsHistory>(`/stats/endpoints/${endpointId}/hosts/history`, { params: { range, tz } })
+      return data
+    },
+    [getClient]
+  )
+  /** Superadmins only */
+  const fetchEndpointUsageHistory = useCallback(
+    async (endpointId: number, range: StatsRange): Promise<EndpointUsageHistory> => {
+      const { data } = await getClient().get<EndpointUsageHistory>(`/stats/endpoints/${endpointId}`, { params: { range } })
+      return data
+    },
+    [getClient]
+  )
+  /** Superadmins only */
+  const fetchZpodsUsage = useCallback(
+    async (all = false): Promise<ZpodsUsage> => {
+      const { data } = await getClient().get<ZpodsUsage>("/stats/zpods/usage", { params: all ? { include_excluded: true } : {} })
+      return data
+    },
+    [getClient]
+  )
+  /** The server running the stack, measured live on each call */
+  const fetchStatsHost = useCallback(async (): Promise<HostStats> => {
+    const { data } = await getClient().get<HostStats>("/stats/host")
+    return data
+  }, [getClient])
+  /** The server's load over time: 5-minute samples over 24h, hourly to 90d, daily beyond */
+  const fetchStatsHostHistory = useCallback(
+    async (range: StatsRange, tz: string): Promise<HostHistory> => {
+      const { data } = await getClient().get<HostHistory>("/stats/host/history", { params: { range, tz } })
+      return data
+    },
+    [getClient]
+  )
+  /** The library filesystem over time, measured hourly */
+  const fetchLibraryStorageHistory = useCallback(
+    async (range: StatsRange): Promise<LibraryStorageHistory> => {
+      const { data } = await getClient().get<LibraryStorageHistory>("/stats/library/storage", { params: { range } })
+      return data
+    },
+    [getClient]
+  )
+  /** refresh reads the vApp from vCenter now; 429 within 30 s of the last refresh */
+  const fetchZpodUsage = useCallback(
+    async (zpodId: number, refresh = false): Promise<ZpodUsage> => {
+      const { data } = await getClient().get<ZpodUsage>(`/zpods/${zpodId}/usage`, { params: { refresh } })
+      return data
+    },
+    [getClient]
+  )
+  const fetchZpodUsageHistory = useCallback(
+    async (zpodId: number, range: StatsRange): Promise<ZpodUsageHistory> => {
+      const { data } = await getClient().get<ZpodUsageHistory>(`/zpods/${zpodId}/usage/history`, { params: { range } })
+      return data
+    },
+    [getClient]
+  )
+
+  const fetchZpodEvents = useCallback(
+    async (zpodId: number, query: ZpodEventsQuery = {}): Promise<ZpodEvent[]> => {
+      const client = getClient()
+      const { data } = await client.get<ZpodEvent[]>(`/zpods/${zpodId}/events`, { params: query })
+      return data
+    },
+    [getClient]
+  )
+
+  const fetchZpodEvent = useCallback(
+    async (zpodId: number, eventId: number): Promise<ZpodEventWithChildren> => {
+      const client = getClient()
+      const { data } = await client.get<ZpodEventWithChildren>(`/zpods/${zpodId}/events/${eventId}`)
+      return data
+    },
+    [getClient]
+  )
+
   const fetchComponents = useCallback(async (): Promise<ComponentFull[]> => {
     const client = getClient()
     const { data } = await client.get<ComponentFull[]>("/components")
@@ -126,6 +287,20 @@ export function useApi() {
     const { data } = await client.get<Profile[]>("/profiles")
     return data
   }, [getClient])
+
+  /** One setting's value by name, null when the factory has no such setting */
+  const fetchSettingValue = useCallback(
+    async (name: string): Promise<string | null> => {
+      try {
+        const { data } = await getClient().get<Setting>(`/settings/name=${encodeURIComponent(name)}`)
+        return data.value
+      } catch (e) {
+        if (axios.isAxiosError(e) && e.response?.status === 404) return null
+        throw e
+      }
+    },
+    [getClient],
+  )
 
   const fetchSettings = useCallback(async (): Promise<Setting[]> => {
     const client = getClient()
@@ -852,10 +1027,95 @@ export function useApi() {
     [getClient]
   )
 
+  /** Superadmins only: hide a failed run from the latest failures (Prefect tag) */
+  /** Superadmins: dismiss every failed run in the range, not only the ones listed; how many it dismissed */
+  const dismissAllEngineFailures = useCallback(
+    async (range: StatsRange, tz: string, all = false): Promise<number> => {
+      const { data } = await getClient().post<{ dismissed: number }>("/stats/engine/failures/dismiss", null, { params: { range, tz, ...(all && { include_excluded: true }) } })
+      return data.dismissed
+    },
+    [getClient]
+  )
+  const dismissEngineFailure = useCallback(
+    async (runId: string, group?: { range: StatsRange; tz: string; all: boolean }): Promise<void> => {
+      // group: every open failure of that run's flow in the range the page shows (an entry with count > 1)
+      const params = group && { same_flow: true, range: group.range, tz: group.tz, ...(group.all && { include_excluded: true }) }
+      await getClient().post(`/stats/engine/failures/${runId}/dismiss`, null, params ? { params } : undefined)
+    },
+    [getClient]
+  )
+
+  /** Superadmins only: dismiss a failed download by disabling the component (INACTIVE,
+   *  NOT_STARTED); force, as a failed download has no file a profile or zPod relies on */
+  const dismissLibraryFailure = useCallback(
+    async (uid: string): Promise<void> => {
+      await getClient().put(`/components/uid=${encodeURIComponent(uid)}/disable`, null, { params: { force: true } })
+    },
+    [getClient]
+  )
+
+  const fetchEndpointsSummary = useCallback(async (): Promise<EndpointSummary[]> => {
+    const { data } = await getClient().get<EndpointSummary[]>("/stats/endpoints/summary")
+    return data
+  }, [getClient])
+
+  const fetchProfileUse = useCallback(async (): Promise<ProfileUse[]> => {
+    const tz = displayTimeZone()
+    const { data } = await getClient().get<ProfileUse[]>("/stats/profiles", { params: { range: "30d", tz } })
+    return data
+  }, [getClient])
+
+  const fetchLibrariesState = useCallback(async (): Promise<LibraryState[]> => {
+    const { data } = await getClient().get<LibraryState[]>("/stats/libraries")
+    return data
+  }, [getClient])
+
+  const fetchSettingsRegistry = useCallback(async (): Promise<KnownSetting[]> => {
+    const { data } = await getClient().get<KnownSetting[]>("/settings/registry")
+    return data
+  }, [getClient])
+
+  /** Superadmins only; with name and days, the rows that value would drop */
+  const fetchSettingsRetention = useCallback(
+    async (name?: string, days?: number): Promise<SettingRetention[]> => {
+      const { data } = await getClient().get<SettingRetention[]>("/settings/retention", { params: { name, days } })
+      return data
+    },
+    [getClient]
+  )
+
+  const fetchUsersActivity = useCallback(async (): Promise<UserActivity[]> => {
+    const { data } = await getClient().get<UserActivity[]>("/stats/users/activity")
+    return data
+  }, [getClient])
+
+  const fetchAccessGraph = useCallback(async (): Promise<AccessGraph> => {
+    const { data } = await getClient().get<AccessGraph>("/stats/access")
+    return data
+  }, [getClient])
+
+  const fetchAttention = useCallback(async (): Promise<AttentionItem[]> => {
+    const tz = displayTimeZone()
+    const { data } = await getClient().get<AttentionItem[]>("/stats/attention", { params: { range: "7d", tz } })
+    return data
+  }, [getClient])
+
+  const fetchAbout = useCallback(async (): Promise<AboutInfo> => {
+    const { data } = await getClient().get<AboutInfo>("/stats/about")
+    setReportedPrefectUi(data.prefect_ui_url)
+    return data
+  }, [getClient])
+
+  const fetchZpodFootprint = useCallback(async (): Promise<ZpodFootprint[]> => {
+    const { data } = await getClient().get<ZpodFootprint[]>("/zpods/footprint")
+    return data
+  }, [getClient])
+
   const disableComponent = useCallback(
-    async (id: number): Promise<void> => {
+    /** force: disable even while a profile or a live zPod uses it (otherwise a 409 names them) */
+    async (id: number, force = false): Promise<void> => {
       const client = getClient()
-      await client.put(`/components/${id}/disable`)
+      await client.put(`/components/${id}/disable`, undefined, force ? { params: { force: true } } : undefined)
     },
     [getClient]
   )
@@ -870,6 +1130,25 @@ export function useApi() {
 
   return {
     fetchCurrentUser,
+    fetchStatsOverview,
+    fetchEndpointUsageLive,
+    fetchEndpointHosts,
+    fetchEndpointHostsHistory,
+    fetchEndpointUsageHistory,
+    fetchZpodsUsage,
+    fetchZpodUsage,
+    fetchZpodUsageHistory,
+    fetchStatsZpods,
+    fetchStatsUsers,
+    fetchStatsLibrary,
+    fetchLibraryStorageHistory,
+    fetchStatsHost,
+    fetchStatsHostHistory,
+    fetchStatsEngine,
+    fetchStatsEngineComponents,
+    fetchStatsEngineLive,
+    fetchZpodEvents,
+    fetchZpodEvent,
     fetchUsers,
     createUser,
     updateUser,
@@ -929,6 +1208,19 @@ export function useApi() {
     removeZpodPermissionGroup,
     enableComponent,
     disableComponent,
+    fetchZpodFootprint,
+    fetchAbout,
+    fetchAttention,
+    fetchAccessGraph,
+    fetchUsersActivity,
+    fetchSettingsRegistry,
+    fetchSettingsRetention,
+    fetchLibrariesState,
+    fetchProfileUse,
+    fetchEndpointsSummary,
+    dismissEngineFailure,
+    dismissAllEngineFailures,
+    dismissLibraryFailure,
     fetchLibraries,
     resyncLibrary,
     fetchProfiles,
@@ -936,6 +1228,7 @@ export function useApi() {
     updateProfile,
     deleteProfile,
     fetchSettings,
+    fetchSettingValue,
     createSetting,
     updateSetting,
     deleteSetting,
