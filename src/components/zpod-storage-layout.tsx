@@ -36,7 +36,8 @@ export function ZpodStorageLayout({
             assigned for storage <span className="text-muted-foreground/70">(system disk not counted)</span>
           </span>
         </div>
-        <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))]">
+        {/* Each disk box is as wide as its longest line, never truncated; rows wrap and stretch to fill */}
+        <div className="flex flex-wrap items-start gap-3">
           {visible.map((d) => (
             <DiskColumn
               key={d.device}
@@ -67,9 +68,9 @@ function DiskColumn({
   exports: ZpodNfsExportView[]
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-md border bg-background/60 p-2.5">
-      <div className="flex items-center gap-2">
-        <HardDrive className="h-4 w-4 text-muted-foreground" />
+    <div className="flex min-w-[15rem] flex-auto flex-col gap-2 rounded-md border bg-background/60 p-2.5">
+      <div className="flex items-center gap-2 whitespace-nowrap">
+        <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground" />
         <span className="font-mono text-sm font-semibold">{disk.device}</span>
         <span className="font-mono text-sm font-semibold text-[#b4befe]">{disk.size_gb} GiB</span>
         {disk.scsi && <span className="font-mono text-xs text-muted-foreground">{disk.scsi}</span>}
@@ -94,7 +95,7 @@ function DiskColumn({
               <FilesystemBlock storage={storage} exports={exports} />
             </div>
           </HoverCardTrigger>
-          <HoverCardContent side="right" align="start" className="w-auto min-w-[260px] border-[#313244] bg-[#181825] px-3 py-2.5">
+          <HoverCardContent side="right" align="start" className="min-w-[260px] border-[#45475a] bg-[#11111b] px-3 py-2.5">
             <div className="mb-2 flex items-center gap-2 text-sm">
               <span className="font-mono font-semibold">{storage.name}</span>
               <StorageLayoutBadge layout={storage.layout} />
@@ -112,7 +113,7 @@ function FilesystemBlock({ storage, exports }: { storage: ZpodStorageView; expor
   const color = usageColor(pct)
   return (
     <div className="mt-1.5 rounded border border-[#cba6f7]/50 bg-[#cba6f7]/[0.07] p-2">
-      <div className="flex items-center gap-2 text-xs">
+      <div className="flex items-center gap-2 whitespace-nowrap text-xs">
         <HardDrive className="h-3.5 w-3.5 text-[#cba6f7]" />
         <span className="font-mono font-semibold">{storage.name}</span>
         <span className="text-muted-foreground">{storage.fstype ?? "?"}</span>
@@ -121,7 +122,7 @@ function FilesystemBlock({ storage, exports }: { storage: ZpodStorageView; expor
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-300 ring-1 ring-inset ring-black/10 dark:bg-background dark:ring-white/5">
         <div className={cn("h-full", color.bar)} style={{ width: `${Math.min(pct, 100)}%` }} />
       </div>
-      <div className="mt-1 text-[11px] text-muted-foreground">
+      <div className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">
         {formatGiB(storage.used_bytes)} of {formatGiBWhole(storage.size_bytes)} ·{" "}
         <span className="font-mono text-[#89b4fa]">{storage.mountpoint}</span>
       </div>
@@ -134,11 +135,11 @@ function FilesystemBlock({ storage, exports }: { storage: ZpodStorageView; expor
                 <TreeTrunk last={i === storage.folders.length - 1} />
                 <TreeConnector className="mr-1.5" />
                 <Folder className={cn("h-3.5 w-3.5 shrink-0", f.exported ? "text-[#89b4fa]" : "text-muted-foreground")} />
-                <span className="ml-1.5 truncate font-mono">{f.name}</span>
+                <span className="ml-1.5 whitespace-nowrap font-mono">{f.name}</span>
                 {exp && (
-                  <span className="ml-auto flex min-w-0 items-center gap-1 pl-2 text-[11px] text-[#89b4fa]">
+                  <span className="ml-auto flex items-center gap-1 pl-3 text-[11px] text-[#89b4fa]">
                     <Share2 className="h-3 w-3 shrink-0" />
-                    <span className="truncate font-mono">{exp.clients.map((c) => c.client).join(", ")}</span>
+                    <span className="whitespace-nowrap font-mono">{exp.clients.map((c) => c.client).join(", ")}</span>
                   </span>
                 )}
               </div>
@@ -156,7 +157,7 @@ export function StorageLayoutBadge({ layout, className }: { layout: "raw" | "lvm
     <Badge
       variant="outline"
       className={cn("px-1.5 py-0 font-mono text-[10px]", storageLayoutClasses(layout), className)}
-      title={layout === "lvm" ? "LVM: GPT partition, volume group, logical volume" : "Raw: one GPT partition"}
+      data-hint={layout === "lvm" ? "LVM: GPT partition, volume group, logical volume" : "Raw: one GPT partition"}
     >
       {layout === "lvm" ? "LVM" : "raw"}
     </Badge>

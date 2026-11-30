@@ -114,7 +114,7 @@ export function ComponentPlacementFields({
               value={value.vlan_id ?? ""}
               placeholder={ipSet ? "IP given" : "untagged"}
               disabled={ipSet}
-              title={ipSet ? "An IP gives the address: clear it to use a VLAN ID" : undefined}
+              data-hint={ipSet ? "An IP gives the address: clear it to use a VLAN ID" : undefined}
               onChange={(e) => onChange({ vlan_id: e.target.value ? parseInt(e.target.value, 10) : null })}
             />
           </div>
@@ -126,7 +126,7 @@ export function ComponentPlacementFields({
                 value={value.network?.[key] ?? ""}
                 placeholder={key === "ip" && vlanSet ? "from VLAN ID" : placeholder}
                 disabled={networkDisabled || (key === "ip" && vlanSet)}
-                title={key === "ip" && vlanSet ? "A VLAN ID gives the address: clear it to set an IP" : undefined}
+                data-hint={key === "ip" && vlanSet ? "A VLAN ID gives the address: clear it to set an IP" : undefined}
                 onChange={(e) => onChange({ network: cleanNetwork({ ...value.network, [key]: e.target.value }) })}
               />
             </div>
@@ -210,7 +210,7 @@ export function HostIdLabel({
   return (
     <Label className="mb-1 flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
       <span className="shrink-0">Host ID</span>
-      <span className={cn("truncate font-mono font-normal", TONE_TEXT[info.tone])} title={title}>
+      <span className={cn("truncate font-mono font-normal", TONE_TEXT[info.tone])} data-hint={title}>
         {fits ? info.address : `${info.name}${range}`}
       </span>
     </Label>

@@ -1,5 +1,6 @@
 import { type ClassValue, clsx } from "clsx"
 import { twMerge } from "tailwind-merge"
+import { usePreferencesStore } from "@/stores/preferences-store"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -41,9 +42,20 @@ function ensureUtc(date: string): Date {
   return new Date(s)
 }
 
-/** Format an API datetime to the user's local date + time. */
+/** The time zone dates are shown in (Preferences): the browser's, or UTC */
+export function displayTimeZone(): string {
+  return usePreferencesStore.getState().timeZone === "utc" ? "UTC" : Intl.DateTimeFormat().resolvedOptions().timeZone
+}
+
+/** Spread into Intl options so a date reads in the chosen time zone */
+export function tzOption(): { timeZone: string } {
+  return { timeZone: displayTimeZone() }
+}
+
+/** Format an API datetime to the user's date + time, in the chosen time zone. */
 export function formatDateTime(date: string): string {
   return ensureUtc(date).toLocaleString(undefined, {
+    ...tzOption(),
     day: "2-digit", month: "2-digit", year: "numeric",
     hour: "2-digit", minute: "2-digit", second: "2-digit",
     hour12: false,
@@ -53,6 +65,7 @@ export function formatDateTime(date: string): string {
 /** Format an API datetime to the user's local date only. */
 export function formatDate(date: string): string {
   return ensureUtc(date).toLocaleDateString(undefined, {
+    ...tzOption(),
     day: "2-digit", month: "2-digit", year: "numeric",
   })
 }

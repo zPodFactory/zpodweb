@@ -25,8 +25,8 @@ const STATUS_TONES = {
 } as const
 
 function statusTone(status: string): keyof typeof STATUS_TONES {
-  // Catch all *_FAILED statuses with red
-  if (status.endsWith("_FAILED") || status === "FAILED_UNKNOWN") return "red"
+  // Every *_FAILED state and every FAILED_* download failure is red
+  if (status.endsWith("_FAILED") || status.startsWith("FAILED_")) return "red"
   switch (status) {
     case "ACTIVE":
     case "COMPLETED":

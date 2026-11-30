@@ -140,7 +140,7 @@ export function StorageStepsPanel({
                   {number ? `${number}.` : ""}
                   {i + 1}
                 </span>
-                <span className="font-medium" title={s.step}>
+                <span className="font-medium" data-hint={s.step}>
                   {stepTitle(s.step)}
                 </span>
                 <span className={cn("text-right", s.status === "failed" ? "text-[#f38ba8]" : "text-muted-foreground")}>{s.status}</span>

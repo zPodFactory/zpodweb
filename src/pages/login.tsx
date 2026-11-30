@@ -21,11 +21,14 @@ import {
   Server,
 } from "lucide-react"
 import type { TargetProfile } from "@/types"
+import { usePreferencesStore } from "@/stores/preferences-store"
 
 export function LoginPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const returnTo = searchParams.get("returnTo") || "/"
+  // No page asked for (or just the root): the landing page set in Preferences
+  const asked = searchParams.get("returnTo")
+  const returnTo = asked && asked !== "/" ? asked : usePreferencesStore.getState().landingPage
   const { targets, addTarget, removeTarget, setActiveTarget, updateTarget } =
     useTargetStore()
   const { setUser, setLoading, isLoading } = useAuthStore()

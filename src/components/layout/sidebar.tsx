@@ -12,24 +12,25 @@ import {
   Info,
   ShieldCheck,
   FlaskConical,
-  UserCog,
   Users,
+  BarChart3,
 } from "lucide-react"
 import { Separator } from "@/components/ui/separator"
+import { useAuthStore } from "@/stores/auth-store"
 
 const mainNav = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
   { label: "zPods", href: "/zpods", icon: Server },
   { label: "Profiles", href: "/profiles", icon: Layers },
+  { label: "Metrics", href: "/metrics", icon: BarChart3 },
 ]
 
 const adminNav = [
   { label: "Libraries", href: "/libraries", icon: BookOpen },
   { label: "Components", href: "/components", icon: Puzzle },
   { label: "Endpoints", href: "/endpoints", icon: Box },
-  { label: "Factory", href: "/factory", icon: Factory },
-  { label: "Users", href: "/users", icon: UserCog },
-  { label: "Groups", href: "/groups", icon: Users },
+  { label: "Factory", href: "/factory", icon: Factory, superadminOnly: true },
+  { label: "Access", href: "/access", icon: Users },
   { label: "Settings", href: "/settings", icon: Settings },
 ]
 
@@ -73,6 +74,7 @@ function NavLink({
 }
 
 export function Sidebar({ className, onNavigate }: SidebarProps) {
+  const superadmin = useAuthStore((st) => st.user?.superadmin ?? false)
   const location = useLocation()
 
   return (
@@ -114,8 +116,8 @@ export function Sidebar({ className, onNavigate }: SidebarProps) {
             Administration
           </span>
         </div>
-        {adminNav.map((item) => (
-          <NavLink key={item.href} {...item} pathname={location.pathname} onNavigate={onNavigate} />
+        {adminNav.filter((item) => superadmin || !("superadminOnly" in item)).map(({ label, href, icon }) => (
+          <NavLink key={href} href={href} icon={icon} label={label} pathname={location.pathname} onNavigate={onNavigate} />
         ))}
       </div>
       <div className="border-t p-2">

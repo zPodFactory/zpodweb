@@ -59,7 +59,7 @@ function slotCidr(base: number, index: number): string {
   return `${[ip >>> 24, (ip >>> 16) & 255, (ip >>> 8) & 255].join(".")}.0/24`
 }
 
-const netLink = (zpod: Zpod, cidr: string) => `/zpods/${zpod.id}?network=${encodeURIComponent(cidr)}`
+const netLink = (zpod: Zpod, cidr: string) => `/zpods/${zpod.id}?tab=networks&network=${encodeURIComponent(cidr)}`
 
 /** How many user networks a zPod routes globally (advertised through the T0) */
 const globalCount = (zpod: Zpod) => (zpod.networks ?? []).filter((n) => n.kind === "user" && n.routing === "GLOBAL").length
@@ -78,7 +78,7 @@ function RangeMap({ size, base, slots, t0 }: { size: number; base: number; slots
             <span
               key={i}
               className="h-4 w-4 rounded-[3px] border border-[#45475a]/80 bg-[#181825]/60"
-              title={`${slotCidr(base, i)} · free`}
+              data-hint={`${slotCidr(base, i)} · free`}
             />
           )
         }
@@ -148,7 +148,7 @@ function Branch({
 function AdvertisedTopology({ t0, range, items }: { t0: string; range: string; items: { zpod: Zpod; nets: ZpodNetwork[] }[] }) {
   return (
     <div className="text-xs">
-      <div className="flex h-7 items-center gap-2 text-sm text-muted-foreground" title="Physical network fabric, and the internet beyond">
+      <div className="flex h-7 items-center gap-2 text-sm text-muted-foreground" data-hint="Physical network fabric, and the internet beyond">
         <Network className="h-5 w-5" aria-hidden />
         physical network
       </div>
@@ -159,7 +159,7 @@ function AdvertisedTopology({ t0, range, items }: { t0: string; range: string; i
             <span
               className="rounded-md border px-3 py-1.5 font-mono text-sm leading-5"
               style={{ borderColor: `${T0_COLOR}80`, backgroundColor: `${T0_COLOR}1a`, color: T0_COLOR }}
-              title={`NSX T0 ${t0}`}
+              data-hint={`NSX T0 ${t0}`}
             >
               {t0 || "T0"}
             </span>
@@ -173,7 +173,7 @@ function AdvertisedTopology({ t0, range, items }: { t0: string; range: string; i
                     to={`/zpods/${zpod.id}`}
                     className="whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[13px] leading-5 hover:underline"
                     style={{ borderColor: `${T1_COLOR}66`, backgroundColor: `${T1_COLOR}14`, color: T1_COLOR }}
-                    title={`Open ${zpod.name}`}
+                    aria-label={`Open ${zpod.name}`}
                   >
                     zPod-{zpod.name}-tier1
                   </Link>
@@ -192,7 +192,7 @@ function AdvertisedTopology({ t0, range, items }: { t0: string; range: string; i
                             to={netLink(zpod, n.cidr)}
                             className="w-32 font-mono underline-offset-2 hover:underline"
                             style={{ color }}
-                            title={inRange ? "Inside the zPod range: a future zPod's /24 could land on it" : `Show it in ${zpod.name}'s Networks table`}
+                            aria-label={inRange ? "Inside the zPod range: a future zPod's /24 could land on it" : `Show it in ${zpod.name}'s Networks table`}
                           >
                             {inRange && <AlertTriangle className="mr-1 inline h-3 w-3 align-[-2px]" />}
                             {n.cidr}

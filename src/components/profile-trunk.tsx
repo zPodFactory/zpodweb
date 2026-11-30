@@ -1,9 +1,15 @@
-import { Cable, Cpu, Globe, HardDrive, Layers, MemoryStick, Network, Tag } from "lucide-react"
+import { cn } from "@/lib/utils"
+import { Cable, Cpu, Globe, HardDrive, Layers, MemoryStick, Network } from "lucide-react"
+import { VlanBadge } from "@/components/vlan-badge"
 import { extractComponentType, extractComponentVersion, getComponentHex, componentStyles } from "@/lib/component-colors"
-import type { ProfileItem } from "@/types"
+import type { ComponentFull, ProfileItem } from "@/types"
+import { HintCard, StatHint } from "@/components/stats/stat-hint"
+import { missingReason } from "@/lib/profile-readiness"
+import { formatGb } from "@/lib/stats"
 
-/** Trunk-line diagram showing profile components with sizing info */
-export function ProfileTrunk({ items }: { items: ProfileItem[] }) {
+/** Trunk-line diagram showing profile components with sizing info; a component a deploy would miss
+ *  (unknown, disabled, not downloaded) gets a red dashed box and a badge. Each box has a hover card. */
+export function ProfileTrunk({ items, components, sizes }: { items: ProfileItem[]; components?: Map<string, ComponentFull>; sizes?: Map<string, number | null> }) {
   return (
     <div className="py-4 px-2 overflow-x-auto">
       <div className="text-right text-xs text-zinc-400/70 tracking-wide mb-0.5 pr-1">zPod-trunk-segment</div>
@@ -21,20 +27,45 @@ export function ProfileTrunk({ items }: { items: ProfileItem[] }) {
               ...(item.nested != null
                 ? [{ icon: Layers, label: "Placement", value: item.nested ? "nested" : "endpoint" }]
                 : []),
-              ...(item.vlan_id != null ? [{ icon: Tag, label: "VLAN", value: String(item.vlan_id) }] : []),
               ...(net?.portgroup ? [{ icon: Cable, label: "Portgroup", value: net.portgroup }] : []),
               ...(net?.ip ? [{ icon: Globe, label: "IP", value: net.ip }] : []),
               ...(net?.gateway ? [{ icon: Globe, label: "Gateway", value: net.gateway }] : []),
               ...(net?.dns ? [{ icon: Globe, label: "DNS", value: net.dns }] : []),
             ]
+            const missing = components ? missingReason(item.component_uid, components) : null
+            const comp = components?.get(item.component_uid)
+            const size = sizes?.get(item.component_uid)
             return (
               <div key={idx} className="flex flex-col items-center relative">
                 <div className="absolute top-0 h-0.5 pointer-events-none" style={{ left: '-50vw', right: '-50vw', background: 'rgb(113 113 122 / 0.35)' }} />
                 <div className="w-px h-5" style={s.line} />
-                <div
-                  className="rounded-lg border px-3 py-2 text-center min-w-[120px] shadow-sm"
-                  style={{ ...s.border, ...s.bg }}
+                <StatHint
+                  className="block"
+                  hint={
+                    <HintCard
+                      title={<span className="font-mono">{item.component_uid}</span>}
+                      rows={[
+                        ...(missing ? [{ label: "deploy would fail", value: missing, color: "#f38ba8" }] : []),
+                        { label: "download", value: comp?.download_status?.toLowerCase() ?? "—" },
+                        { label: "status", value: comp?.status?.toLowerCase() ?? "not in a library" },
+                        ...(size != null ? [{ label: "on disk", value: formatGb(size) }] : []),
+                        { label: "placement", value: item.nested == null ? "default" : item.nested ? "nested" : "endpoint" },
+                        ...(placement.filter((p) => p.label !== "Placement").length
+                          ? [{ label: "overrides", value: placement.filter((p) => p.label !== "Placement").map((p) => `${p.label} ${p.value}`).join(", ") }]
+                          : []),
+                      ]}
+                    />
+                  }
                 >
+                <div
+                  className={cn("relative rounded-lg border px-3 py-2 text-center min-w-[120px] shadow-sm", missing && "border-2 border-dashed")}
+                  style={missing ? { borderColor: "#f38ba8", background: "#f38ba81a" } : { ...s.border, ...s.bg }}
+                >
+                  {missing && (
+                    <span className="absolute -top-2 right-1 rounded bg-[#f38ba8] px-1 text-[9px] font-semibold uppercase text-[#11111b]">
+                      missing
+                    </span>
+                  )}
                   <div
                     className="text-xs uppercase tracking-wider font-medium"
                     style={s.textMuted}
@@ -45,6 +76,7 @@ export function ProfileTrunk({ items }: { items: ProfileItem[] }) {
                   <div className="text-xs font-semibold mt-0.5" style={s.text}>
                     {item.hostname ?? "—"}
                   </div>
+                  {item.vlan_id != null && item.vlan_id !== 0 && <VlanBadge vlan={item.vlan_id} />}
                   {hasSpecs && (
                     <div className="mt-1.5 pt-1.5 border-t space-y-0.5 text-left" style={{ borderColor: `${hex}33` }}>
                       {item.vcpu != null && (
@@ -91,6 +123,7 @@ export function ProfileTrunk({ items }: { items: ProfileItem[] }) {
                     </div>
                   )}
                 </div>
+                </StatHint>
               </div>
             )
           })}

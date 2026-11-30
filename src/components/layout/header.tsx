@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react"
-import { useNavigate } from "react-router"
+import { Link, useNavigate } from "react-router"
 import { useAuthStore } from "@/stores/auth-store"
 import { useTargetStore } from "@/stores/target-store"
-import { usePreferencesStore, type ZpodsView } from "@/stores/preferences-store"
+import { usePreferencesStore, type LandingPage, type RangeDefault, type ZpodsView } from "@/stores/preferences-store"
 import { useApi } from "@/hooks/use-api"
 import { usePolling } from "@/hooks/use-polling"
 import { isInProgressStatus } from "@/lib/status-colors"
@@ -26,10 +26,12 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { IconTooltip } from "@/components/icon-tooltip"
+import { StatHint } from "@/components/stats/stat-hint"
+import { compareVersions } from "@/lib/versions"
 import { UploadIndicator } from "@/components/layout/upload-indicator"
-import { LogOut, ChevronDown, Settings2, Server } from "lucide-react"
-import { toast } from "sonner"
-import type { Zpod } from "@/types"
+import { LogOut, ChevronDown, Settings2, Server, Search } from "lucide-react"
+import { cn, formatDateTime } from "@/lib/utils"
+import type { AboutInfo, Zpod } from "@/types"
 
 const INTERVAL_OPTIONS = [
   { label: "Off", value: 0 },
@@ -94,6 +96,136 @@ function ZpodStats() {
   )
 }
 
+const ABOUT_EVERY_MS = 5 * 60_000
+
+/** What a superadmin should act on: a pending reboot, upgradable packages, newer releases */
+function factoryNotices(a: AboutInfo | null): string[] {
+  if (!a) return []
+  const st = a.host_status
+  const out: string[] = []
+  if (st?.reboot_required) out.push(`Reboot pending · kernel ${st.kernel_installed ?? "?"} installed, ${st.kernel_running ?? "?"} running`)
+  if (st?.upgradable.length) {
+    const names = st.upgradable.slice(0, 8).join(", ") + (st.upgradable.length > 8 ? ", …" : "")
+    out.push(`${st.upgradable.length} package(s) upgradable${st.security.length ? `, ${st.security.length} security` : ""}: ${names}`)
+  }
+  if (st?.stale) out.push("Host status not reported for 2 hours (timer stopped?)")
+  if (a.update_available && a.latest) out.push(`zPodFactory ${a.latest.version} available (running ${a.zpodapi})`)
+  if (a.zpodweb_latest && compareVersions(a.zpodweb_latest.version, __APP_VERSION__) > 0) out.push(`zpodweb ${a.zpodweb_latest.version} available (running ${__APP_VERSION__})`)
+  return out
+}
+
+/** The connected factory: green dot, or for superadmins a pulsing yellow one when the appliance
+ *  needs attention, with what and why on hover */
+function FactoryStatus({ name, url, superadmin }: { name?: string; url?: string; superadmin: boolean }) {
+  const { fetchAbout } = useApi()
+  const [about, setAbout] = useState<AboutInfo | null>(null)
+  useEffect(() => {
+    if (!superadmin) return
+    const load = () => fetchAbout().then(setAbout).catch(() => {})
+    load()
+    const t = setInterval(load, ABOUT_EVERY_MS)
+    return () => clearInterval(t)
+  }, [fetchAbout, superadmin])
+  const notices = factoryNotices(about)
+  const color = notices.length ? "bg-[#f9e2af]" : "bg-[#a6e3a1]"
+  return (
+    <StatHint
+      className="flex items-center gap-1.5 text-xs text-muted-foreground"
+      hint={
+        <div className="max-w-80 space-y-1">
+          {/* with notices, they are the point: the URL only names a quiet factory */}
+          <div className="font-medium text-foreground">{notices.length ? "Needs attention" : (url ?? "No target")}</div>
+          {notices.length ? (
+            <>
+              {notices.map((n) => (
+                <div key={n} className="flex gap-2">
+                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#f9e2af]" />
+                  <span>{n}</span>
+                </div>
+              ))}
+              <Link to="/factory?focus=updates" className="block pt-0.5 text-[#89b4fa] hover:underline">Details on the Factory page</Link>
+            </>
+          ) : (
+            superadmin && about && <div className="text-muted-foreground">Up to date, no reboot pending</div>
+          )}
+        </div>
+      }
+    >
+      <span className="relative flex h-2 w-2 shrink-0">
+        {notices.length > 0 && <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 [animation-duration:2s] ${color}`} />}
+        <span className={`relative inline-flex h-2 w-2 rounded-full ${color}`} />
+      </span>
+      <Server className="h-3 w-3" />
+      <span>{name ?? "No target"}</span>
+    </StatHint>
+  )
+}
+
+const LANDING_OPTIONS: { value: LandingPage; label: string }[] = [
+  { value: "/", label: "Dashboard" },
+  { value: "/zpods", label: "zPods" },
+  { value: "/metrics", label: "Metrics" },
+]
+const OWNER_OPTIONS: { value: "all" | "mine"; label: string }[] = [
+  { value: "all", label: "Everyone's" },
+  { value: "mine", label: "Mine" },
+]
+const COMPONENTS_SHOW_OPTIONS: { value: "ACTIVE" | "ALL"; label: string }[] = [
+  { value: "ACTIVE", label: "Active" },
+  { value: "ALL", label: "All" },
+]
+const ON_OFF_OPTIONS: { value: boolean; label: string }[] = [
+  { value: true, label: "On" },
+  { value: false, label: "Off" },
+]
+const RANGE_OPTIONS: { value: RangeDefault; label: string }[] = [
+  { value: "last", label: "Last used" },
+  { value: "24h", label: "24h" },
+  { value: "7d", label: "7d" },
+  { value: "30d", label: "30d" },
+  { value: "12m", label: "12m" },
+]
+const TIME_STYLE_OPTIONS: { value: "relative" | "absolute"; label: string }[] = [
+  { value: "relative", label: "Relative" },
+  { value: "absolute", label: "Date and time" },
+]
+const TIME_ZONE_OPTIONS: { value: "browser" | "utc"; label: string }[] = [
+  { value: "browser", label: `Browser (${Intl.DateTimeFormat().resolvedOptions().timeZone})` },
+  { value: "utc", label: "UTC" },
+]
+
+/** One preference: what it sets and what it changes, and a segmented choice saved on click */
+function PrefRow<T extends string | number | boolean>({ title, hint, value, options, onChange }: { title: string; hint: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="space-y-2 py-3 first:pt-0 last:pb-0">
+      <div>
+        <Label className="text-sm font-medium">{title}</Label>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </div>
+      <div role="radiogroup" aria-label={title} className="inline-flex flex-wrap rounded-lg bg-[#313244]/60 p-1">
+        {options.map((opt) => (
+          <button
+            key={String(opt.value)}
+            type="button"
+            role="radio"
+            aria-checked={value === opt.value}
+            onClick={() => onChange(opt.value)}
+            className={cn("rounded-md px-3 py-1 text-xs", value === opt.value ? "bg-[#45475a] font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const PREF_TABS = [
+  { key: "general", label: "General" },
+  { key: "pages", label: "Pages" },
+  { key: "time", label: "Ranges & time" },
+] as const
+
 const ZPODS_VIEW_OPTIONS: { value: ZpodsView; label: string }[] = [
   { value: "table", label: "Table" },
   { value: "list", label: "List" },
@@ -103,9 +235,11 @@ export function Header() {
   const navigate = useNavigate()
   const { user, logout } = useAuthStore()
   const { targets, activeTargetId, clearActiveTarget } = useTargetStore()
-  const { pollingInterval, setPollingInterval, zpodsView, setZpodsView } = usePreferencesStore()
+  const prefs = usePreferencesStore()
+  const { pollingInterval, setPollingInterval, zpodsView, setZpodsView } = prefs
   const activeTarget = targets.find((t) => t.id === activeTargetId)
   const [prefsOpen, setPrefsOpen] = useState(false)
+  const [prefsTab, setPrefsTab] = useState<(typeof PREF_TABS)[number]["key"]>("general")
 
   function handleLogout() {
     sessionStorage.setItem("zpodweb-manual-disconnect", "1")
@@ -128,13 +262,16 @@ export function Header() {
 
         {/* Right: target badge + user menu */}
         <div className="flex items-center gap-3">
-          <IconTooltip label={activeTarget?.url ?? "No target"}>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-default">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#a6e3a1] shrink-0" />
-              <Server className="h-3 w-3" />
-              <span>{activeTarget?.name ?? "No target"}</span>
-            </div>
-          </IconTooltip>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event("zpodweb:search"))}
+            className="hidden items-center gap-2 rounded-md border border-[#45475a] px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground md:flex"
+          >
+            <Search className="h-3.5 w-3.5" />
+            Search
+            <kbd className="rounded bg-[#313244] px-1 text-[10px]">Ctrl K</kbd>
+          </button>
+          <FactoryStatus name={activeTarget?.name} url={activeTarget?.url} superadmin={!!user?.superadmin} />
 
           {user?.superadmin && <UploadIndicator />}
 
@@ -172,57 +309,112 @@ export function Header() {
       </header>
 
       <Dialog open={prefsOpen} onOpenChange={setPrefsOpen}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Preferences</DialogTitle>
             <DialogDescription>
-              Customize your web UI experience.
+              How this web UI opens and shows things for you.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 py-2">
-            <Label className="text-xs text-muted-foreground">
-              Auto-refresh — how often each page refreshes its data
-            </Label>
-            <div className="flex flex-wrap gap-1.5">
-              {INTERVAL_OPTIONS.map((opt) => (
-                <Button
-                  key={opt.value}
-                  size="sm"
-                  variant={pollingInterval === opt.value ? "default" : "outline"}
-                  className="text-xs"
-                  onClick={() => {
-                    setPollingInterval(opt.value)
-                    toast.success(
-                      opt.value === 0
-                        ? "Auto-refresh disabled"
-                        : `Auto-refresh set to ${opt.label}`
-                    )
-                  }}
-                >
-                  {opt.label}
-                </Button>
-              ))}
-            </div>
-            <Label className="block pt-2 text-xs text-muted-foreground">
-              zPods page — the view it opens in
-            </Label>
-            <div className="flex flex-wrap gap-1.5">
-              {ZPODS_VIEW_OPTIONS.map((opt) => (
-                <Button
-                  key={opt.value}
-                  size="sm"
-                  variant={zpodsView === opt.value ? "default" : "outline"}
-                  className="text-xs"
-                  onClick={() => {
-                    setZpodsView(opt.value)
-                    toast.success(`zPods page opens in the ${opt.label} view`)
-                  }}
-                >
-                  {opt.label}
-                </Button>
-              ))}
-            </div>
+          <div role="tablist" className="flex gap-1 border-b">
+            {PREF_TABS.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={prefsTab === t.key}
+                onClick={() => setPrefsTab(t.key)}
+                className={cn("-mb-px border-b-2 px-3 py-2 text-sm", prefsTab === t.key ? "border-[#cba6f7] font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
+          <div role="tabpanel" className="min-h-[20rem] divide-y">
+            {prefsTab === "general" && (
+              <>
+                <PrefRow
+                  title="Auto-refresh"
+                  hint="How often each page reloads its data while it is open. Off: only when you reload."
+                  value={pollingInterval}
+                  options={INTERVAL_OPTIONS}
+                  onChange={setPollingInterval}
+                />
+                <PrefRow
+                  title="Landing page"
+                  hint="Where you arrive after connecting, unless a link asked for a page."
+                  value={prefs.landingPage}
+                  options={LANDING_OPTIONS}
+                  onChange={prefs.setLandingPage}
+                />
+              </>
+            )}
+            {prefsTab === "pages" && (
+              <>
+                <PrefRow
+                  title="zPods: view"
+                  hint="The table, or the list of rich rows with each zPod's components. The page's toggle switches for that visit only."
+                  value={zpodsView}
+                  options={ZPODS_VIEW_OPTIONS}
+                  onChange={setZpodsView}
+                />
+                <PrefRow
+                  title="zPods: owner"
+                  hint="Every zPod you can see, or only the ones you own. The Owner filter still changes it for the visit."
+                  value={prefs.zpodsOwner}
+                  options={OWNER_OPTIONS}
+                  onChange={prefs.setZpodsOwner}
+                />
+                <PrefRow
+                  title="Components: shown"
+                  hint="Only enabled components, ready to deploy, or the whole library catalog. Picking All or Enabled on the Components page changes it too; a link from Libraries always shows all."
+                  value={prefs.componentsShow}
+                  options={COMPONENTS_SHOW_OPTIONS}
+                  onChange={prefs.setComponentsShow}
+                />
+                <PrefRow
+                  title="Components: group versions"
+                  hint="One row per component with its other versions folded under it, or every version on its own row."
+                  value={prefs.componentsGrouped}
+                  options={ON_OFF_OPTIONS}
+                  onChange={prefs.setComponentsGrouped}
+                />
+              </>
+            )}
+            {prefsTab === "time" && (
+              <>
+                <PrefRow
+                  title="Dashboard and Metrics range"
+                  hint="The period their counts and charts open on. Last used remembers the range you picked there."
+                  value={prefs.statsRangeDefault}
+                  options={RANGE_OPTIONS}
+                  onChange={prefs.setStatsRangeDefault}
+                />
+                <PrefRow
+                  title="Usage range"
+                  hint="The period of the vSphere usage charts on a zPod's and an endpoint's Usage tab."
+                  value={prefs.usageRangeDefault}
+                  options={RANGE_OPTIONS}
+                  onChange={prefs.setUsageRangeDefault}
+                />
+                <PrefRow
+                  title="Times"
+                  hint={`How a moment reads in lists: relative ("2h ago"), or the full date and time (${formatDateTime(new Date().toISOString())}).`}
+                  value={prefs.timeStyle}
+                  options={TIME_STYLE_OPTIONS}
+                  onChange={prefs.setTimeStyle}
+                />
+                <PrefRow
+                  title="Time zone"
+                  hint="For every date, chart axis and daily bucket. UTC lines up with the engine's and vCenter's logs."
+                  value={prefs.timeZone}
+                  options={TIME_ZONE_OPTIONS}
+                  onChange={prefs.setTimeZone}
+                />
+              </>
+            )}
+          </div>
+          <p className="text-[11px] text-muted-foreground">Saved in this browser as you pick.</p>
         </DialogContent>
       </Dialog>
     </>

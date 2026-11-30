@@ -15,6 +15,9 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { formatDateTime } from "@/lib/utils"
 import { DetailRow } from "@/components/detail-row"
+import { InstanceStats } from "@/components/stats/instance-stats"
+import { HostStatsStrip } from "@/components/stats/host-stats"
+import { FactoryUpdates } from "@/components/stats/factory-updates"
 
 function TokenRow({ label, value }: { label: string; value: string }) {
   const [visible, setVisible] = useState(false)
@@ -65,6 +68,7 @@ export function FactoryPage() {
       </div>
 
       {activeTarget ? (
+        <>
         <div className="grid gap-4 lg:grid-cols-2">
           {/* Target connection */}
           <Card>
@@ -96,7 +100,7 @@ export function FactoryPage() {
                 label="Last Connected"
                 value={
                   activeTarget.lastConnected
-                    ? new Date(activeTarget.lastConnected).toLocaleString("en-GB")
+                    ? formatDateTime(activeTarget.lastConnected)
                     : "—"
                 }
               />
@@ -147,6 +151,10 @@ export function FactoryPage() {
             </Card>
           )}
         </div>
+        <InstanceStats />
+        <HostStatsStrip />
+        <FactoryUpdates />
+        </>
       ) : (
         <Card>
           <CardContent className="py-8">

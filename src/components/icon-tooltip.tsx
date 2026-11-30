@@ -16,7 +16,7 @@ export function IconTooltip({ label, children, side = "top" }: IconTooltipProps)
       <HoverCardTrigger asChild>{children}</HoverCardTrigger>
       <HoverCardContent
         side={side}
-        className="w-auto px-3 py-1.5 bg-[#181825] border-[#313244]"
+        className="px-3 py-1.5 bg-[#11111b] border-[#45475a]"
       >
         <p className="text-xs text-zinc-300 whitespace-nowrap">{label}</p>
       </HoverCardContent>

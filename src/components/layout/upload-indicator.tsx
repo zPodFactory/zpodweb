@@ -159,7 +159,7 @@ export function UploadIndicator() {
         </button>
       </HoverCardTrigger>
       <HoverCardContent
-        className="w-auto min-w-[280px] px-4 py-3 bg-[#181825] border-[#313244]"
+        className="min-w-[280px] px-4 py-3 bg-[#11111b] border-[#45475a]"
         side="bottom"
         align="end"
       >

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { useApi } from "@/hooks/use-api"
 import { usePolling } from "@/hooks/use-polling"
 import { useSort } from "@/hooks/use-sort"
@@ -31,7 +31,7 @@ import { ConfirmationDialog } from "@/components/confirmation-dialog"
 import { SortableHead } from "@/components/sortable-head"
 import { IconTooltip } from "@/components/icon-tooltip"
 import { toast } from "sonner"
-import { Link } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import {
   Ban,
   CheckCircle2,
@@ -40,13 +40,14 @@ import {
   Loader2,
   Pencil,
   Plus,
-  ShieldCheck,
   Trash2,
-  Users as UsersIcon,
 } from "lucide-react"
 import { apiErrorDetail, cn, copyToClipboard, formatDateTime } from "@/lib/utils"
-import { statusClasses } from "@/lib/status-colors"
-import type { PermissionGroup, User, UserWithToken } from "@/types"
+import { heatScale } from "@/lib/heat"
+import { timeAgo } from "@/lib/zpod-utils"
+import type { PermissionGroup, User, UserActivity, UserWithToken } from "@/types"
+import { matchesUser, userRow, USER_FILTER_LABELS, USER_FILTERS, type UserFilter } from "@/lib/user-filters"
+import { HintCard, StatHint } from "@/components/stats/stat-hint"
 
 // The API refuses to delete the initial superuser
 const PROTECTED_USER_ID = 1
@@ -59,8 +60,13 @@ async function copyValue(value: string) {
   else toast.error("Failed to copy")
 }
 
-export function UsersPage() {
+
+const humanAction = (a: string) => a.replace(/\./g, " ")
+
+/** The Access page's Users tab */
+export function UsersTab({ top }: { top: (badge: ReactNode, actions: ReactNode) => ReactNode }) {
   const {
+    fetchUsersActivity,
     fetchUsers,
     fetchPermissionGroups,
     createUser,
@@ -80,7 +86,30 @@ export function UsersPage() {
   // ?user=<id>, from an owner link on the zPods page: scroll to that user and flash the row
   const flashUser = useFlashFocus("user", !loading)
   const [showDisabled, setShowDisabled] = useState(false)
-  const { sorted, sort, toggleSort } = useSort(users, "username")
+  const [activity, setActivity] = useState<Map<number, UserActivity>>(new Map())
+  // ?filter=<key>, from a tile on the Access Overview: opens the table filtered
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [filter, setFilter] = useState<UserFilter>(() => {
+    const f = searchParams.get("filter") as UserFilter | null
+    return f && USER_FILTERS.includes(f) ? f : "all"
+  })
+  useEffect(() => {
+    if (searchParams.has("filter"))
+      setSearchParams(
+        (p) => {
+          const q = new URLSearchParams(p)
+          q.delete("filter")
+          return q
+        },
+        { replace: true }
+      )
+  }, [searchParams, setSearchParams])
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [formQuota, setFormQuota] = useState("")
+  const rows = users.map((u) => userRow(u, activity.get(u.id), nowMs))
+  const { sorted, sort, toggleSort } = useSort(rows.filter((r) => matchesUser(r, filter)), "username")
+  // footprint colour: lighter → heavier across the users listed
+  const fpHeat = heatScale(rows.map((r) => (r.a && r.a.zpods ? r.a.vcpu : null)))
 
   // Create / edit dialog
   const [editorOpen, setEditorOpen] = useState(false)
@@ -100,10 +129,25 @@ export function UsersPage() {
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
   const [mutating, setMutating] = useState(false)
 
+  const loadActivity = useCallback(() => {
+    if (!isSuperadmin) return
+    fetchUsersActivity()
+      .then((a) => {
+        setActivity(new Map(a.map((x) => [x.user_id, x])))
+        setNowMs(Date.now())
+      })
+      .catch(() => {})
+  }, [fetchUsersActivity, isSuperadmin])
+
   const loadData = useCallback(() => {
     fetchUsers(showDisabled).then(setUsers).catch(() => {})
     fetchPermissionGroups().then(setGroups).catch(() => {})
-  }, [fetchUsers, fetchPermissionGroups, showDisabled])
+    loadActivity()
+  }, [fetchUsers, fetchPermissionGroups, showDisabled, loadActivity])
+
+  useEffect(() => {
+    loadActivity()
+  }, [loadActivity])
 
   useEffect(() => {
     Promise.all([
@@ -136,6 +180,7 @@ export function UsersPage() {
     setFormDesc(user.description ?? "")
     setFormSshKey("")
     setFormSuperadmin(user.superadmin)
+    setFormQuota(user.max_zpods == null ? "" : String(user.max_zpods))
     setEditorOpen(true)
   }
 
@@ -149,6 +194,7 @@ export function UsersPage() {
           // The API never returns the current key, so only send a replacement
           ...(formSshKey.trim() && { ssh_key: formSshKey.trim() }),
           ...(isSuperadmin && editTarget.id !== currentUser?.id && { superadmin: formSuperadmin }),
+          ...(isSuperadmin && { max_zpods: formQuota.trim() === "" ? null : Number(formQuota) }),
         })
         if (updated.id === currentUser?.id) setCurrentUser(updated)
         toast.success(`User "${editTarget.username}" updated`)
@@ -227,12 +273,13 @@ export function UsersPage() {
     }
   }
 
-  const isValid = formEmail.trim().length > 0 && (editTarget != null || formUsername.trim().length > 0)
+  const quotaOk = formQuota.trim() === "" || /^\d+$/.test(formQuota.trim())
+  const isValid = formEmail.trim().length > 0 && (editTarget != null || formUsername.trim().length > 0) && quotaOk
 
   if (loading) {
     return (
       <div className="space-y-6">
-        <Skeleton className="h-8 w-48" />
+        {top(null, null)}
         <Skeleton className="h-96" />
       </div>
     )
@@ -240,12 +287,9 @@ export function UsersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight">Users</h1>
-          <Badge variant="outline">{users.length} total</Badge>
-        </div>
-        {isSuperadmin && (
+      {top(
+        <Badge variant="outline">{users.length} users</Badge>,
+        isSuperadmin && (
           <div className="flex items-center gap-4">
             <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
               <Switch checked={showDisabled} onCheckedChange={setShowDisabled} />
@@ -256,8 +300,20 @@ export function UsersPage() {
               Add User
             </Button>
           </div>
-        )}
-      </div>
+        )
+      )}
+
+      {/* The tiles live on the Overview tab; one opens this tab filtered */}
+      {filter !== "all" && (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          Showing
+          <Badge variant="outline" className="border-[#cba6f7]/40 text-[#cba6f7]">{USER_FILTER_LABELS[filter]}</Badge>
+          <span className="tabular-nums">{sorted.length} of {rows.length}</span>
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setFilter("all")}>
+            Show all
+          </Button>
+        </div>
+      )}
 
       <Card>
         <CardContent className="p-0">
@@ -265,15 +321,16 @@ export function UsersPage() {
             <p className="py-8 text-center text-sm text-muted-foreground">No users found</p>
           ) : (
             // Tighter rows than the default p-4: a user is one line, two with a description
-            <Table className="[&_td]:py-2.5">
+            <Table className="text-[13px] [&_td]:py-2.5 [&_th]:h-10 [&_th]:text-xs [&_th]:font-medium">
               <TableHeader>
                 <TableRow>
-                  <SortableHead label="Username" sortKey="username" sort={sort} onToggle={toggleSort} />
-                  <SortableHead label="Email" sortKey="email" sort={sort} onToggle={toggleSort} className="hidden md:table-cell" />
+                  <SortableHead label="User" sortKey="username" sort={sort} onToggle={toggleSort} />
                   <TableHead className="hidden lg:table-cell">Groups</TableHead>
-                  <SortableHead label="Status" sortKey="status" sort={sort} onToggle={toggleSort} />
+                  {isSuperadmin && <SortableHead label="zPods / quota" sortKey="zpods_owned" sort={sort} onToggle={toggleSort} className="whitespace-nowrap text-[#cba6f7]" />}
+                  {isSuperadmin && <SortableHead label="Footprint" sortKey="footprint_mb" sort={sort} onToggle={toggleSort} className="hidden text-[#cba6f7] lg:table-cell" />}
+                  {isSuperadmin && <SortableHead label="Deploys 30 d" sortKey="deploys_30d" sort={sort} onToggle={toggleSort} className="hidden whitespace-nowrap text-[#cba6f7] lg:table-cell" />}
                   <SortableHead label="Last connection" sortKey="last_connection_date" sort={sort} onToggle={toggleSort} className="hidden xl:table-cell" />
-                  <TableHead className="w-px whitespace-nowrap">Actions</TableHead>
+                  <TableHead className="w-px whitespace-nowrap text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -292,24 +349,20 @@ export function UsersPage() {
                       )}
                     >
                       <TableCell>
-                        <div className="flex items-center gap-2">
-                          {/* Shield for superadmins; the empty slot keeps every name aligned */}
-                          {user.superadmin ? (
-                            <IconTooltip label="Superadmin: full access to the factory">
-                              <ShieldCheck className="h-4 w-4 shrink-0 text-amber-400" aria-label="Superadmin" />
-                            </IconTooltip>
-                          ) : (
-                            <span className="w-4 shrink-0" />
-                          )}
-                          <span className="font-mono">{user.username}</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">{user.username}</span>
                           {isSelf && <span className="sr-only">(you)</span>}
+                          {user.superadmin && <span className="rounded-full bg-[#cba6f7] px-1.5 py-px text-[10px] font-bold text-[#1e1e2e]">superadmin</span>}
+                          {user.status !== "ENABLED" && <span className="rounded-full bg-[#45475a] px-1.5 py-px text-[10px] font-bold">{user.status.toLowerCase()}</span>}
+                          {user.idle_days == null ? (
+                            <span className="rounded-full bg-[#f9e2af] px-1.5 py-px text-[10px] font-bold text-[#1e1e2e]">never logged in</span>
+                          ) : user.idle_days > 90 ? (
+                            <span className="rounded-full bg-[#f9e2af] px-1.5 py-px text-[10px] font-bold text-[#1e1e2e]">inactive 90 d+</span>
+                          ) : null}
                         </div>
-                        {user.description && (
-                          <p className="ml-6 text-xs text-muted-foreground mt-0.5">{user.description}</p>
-                        )}
-                      </TableCell>
-                      <TableCell className="hidden md:table-cell text-muted-foreground">
-                        {user.email}
+                        <StatHint hint={user.description || "No description"} className="text-xs text-muted-foreground">
+                          {user.email}
+                        </StatHint>
                       </TableCell>
                       <TableCell className="hidden lg:table-cell">
                         <div className="flex flex-wrap gap-1">
@@ -317,26 +370,82 @@ export function UsersPage() {
                             <span className="text-xs text-muted-foreground">—</span>
                           ) : (
                             userGroups.map((g) => (
-                              <Link key={g.id} to={`/groups?group=${g.id}`}>
-                                <Badge variant="secondary" className="gap-1 font-normal hover:bg-secondary/60">
-                                  <UsersIcon className="h-3 w-3" />
-                                  {g.name}
-                                </Badge>
+                              <Link key={g.id} to={`/access?tab=groups&group=${g.id}`}>
+                                <span className="rounded border border-border bg-[#1e1e2e] px-1.5 py-0.5 font-mono text-[11px] hover:border-[#89b4fa]/50">{g.name}</span>
                               </Link>
                             ))
                           )}
                         </div>
                       </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className={statusClasses(user.status)}>
-                          {user.status}
-                        </Badge>
+                      {isSuperadmin && (
+                        <TableCell className="whitespace-nowrap tabular-nums">
+                          {user.a ? (
+                            <StatHint
+                              hint={
+                                <HintCard
+                                  title={`${user.username}'s zPods`}
+                                  rows={[
+                                    { label: "owned now", value: user.a.zpods },
+                                    { label: user.a.quota_own ? "own quota" : user.superadmin ? "superadmin" : "global quota (ff_max_zpods_per_user)", value: user.a.quota === 0 ? "no limit" : user.a.quota },
+                                  ]}
+                                />
+                              }
+                            >
+                              <Link to={`/zpods?owner=${encodeURIComponent(user.username)}`} className="font-semibold hover:underline" style={{ color: user.at_quota ? "#fab387" : "#a6e3a1" }}>
+                                {user.a.zpods} / {user.a.quota === 0 ? "∞" : user.a.quota}
+                              </Link>
+                              {user.a.quota_own && <span className="ml-1 text-[11px] text-muted-foreground">(override)</span>}
+                              {user.a.quota > 0 && (
+                                <span className="mt-1 block h-1 w-28 overflow-hidden rounded-full bg-[#45475a]">
+                                  <span className="block h-full rounded-full" style={{ width: `${Math.min(100, (user.a.zpods / user.a.quota) * 100)}%`, backgroundColor: user.at_quota ? "#fab387" : "#a6e3a1" }} />
+                                </span>
+                              )}
+                            </StatHint>
+                          ) : (
+                            "—"
+                          )}
+                        </TableCell>
+                      )}
+                      {isSuperadmin && (
+                        <TableCell className="hidden whitespace-nowrap font-semibold tabular-nums lg:table-cell" style={{ color: user.a && user.a.zpods ? fpHeat(user.a.vcpu) : undefined }}>
+                          {user.a && user.a.zpods ? `${user.a.vcpu} vCPU · ${Math.round(user.a.mem_host_mb / 1024)} GB` : <span className="font-normal text-muted-foreground">—</span>}
+                        </TableCell>
+                      )}
+                      {isSuperadmin && (
+                        <TableCell className="hidden tabular-nums lg:table-cell">
+                          {user.a && user.a.deploys_30d ? (
+                            <StatHint hint={`${user.a.failed_30d} failed`}>
+                              {user.a.deploys_30d}{" "}
+                              {(() => {
+                                const ok = Math.round(((user.a.deploys_30d - user.a.failed_30d) / user.a.deploys_30d) * 100)
+                                return <span style={{ color: ok >= 90 ? "#a6e3a1" : ok >= 70 ? "#f9e2af" : "#f38ba8" }}>{ok}%</span>
+                              })()}
+                            </StatHint>
+                          ) : (
+                            <span className="text-muted-foreground">0</span>
+                          )}
+                        </TableCell>
+                      )}
+                      <TableCell className="hidden xl:table-cell">
+                        <StatHint
+                          hint={
+                            <HintCard
+                              title="Activity"
+                              rows={[
+                                { label: "last connection", value: user.last_connection_date ? formatDateTime(user.last_connection_date) : "never" },
+                                { label: "created", value: formatDateTime(user.creation_date) },
+                                ...(user.a?.recent ?? []).map((r) => ({ label: `${humanAction(r.action)}${r.target ? ` · ${r.target}` : ""}`, value: formatDateTime(r.at) })),
+                              ]}
+                            />
+                          }
+                        >
+                          <span style={{ color: user.idle_days == null || user.idle_days > 90 ? "#f9e2af" : undefined }}>
+                            {user.last_connection_date ? timeAgo(user.last_connection_date) : "never"}
+                          </span>
+                        </StatHint>
                       </TableCell>
-                      <TableCell className="hidden xl:table-cell text-xs text-muted-foreground">
-                        {user.last_connection_date ? formatDateTime(user.last_connection_date) : "Never"}
-                      </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center justify-end gap-0.5 [&_button]:border-0 [&_button]:bg-transparent [&_button]:text-muted-foreground hover:[&_button]:text-foreground">
                           {user.api_token && (
                             <IconTooltip label="Copy API token">
                               <Button
@@ -479,6 +588,25 @@ export function UsersPage() {
                   onCheckedChange={setFormSuperadmin}
                 />
               </label>
+            )}
+            {isSuperadmin && editTarget && (
+              <div className="space-y-1.5">
+                <Label className={cn("text-xs", formSuperadmin && "text-muted-foreground")}>Max zPods</Label>
+                <Input
+                  className="text-xs"
+                  type="number"
+                  min={0}
+                  disabled={formSuperadmin}
+                  value={formQuota}
+                  placeholder="empty: follows ff_max_zpods_per_user"
+                  onChange={(e) => setFormQuota(e.target.value)}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  {formSuperadmin
+                    ? "Superadmins have no limit. The value is kept and applies again if superadmin is turned off."
+                    : "zPods this user may own at once; empty follows the global setting, 0 is no limit."}
+                </p>
+              </div>
             )}
           </div>
           <DialogFooter>

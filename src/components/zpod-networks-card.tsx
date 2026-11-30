@@ -56,6 +56,9 @@ import { networkKindTextClass, networkRoutingClasses, networkStatusClasses } fro
 import type { TopologyPath } from "@/lib/zpod-topology"
 import type { Zpod, ZpodDnsEntry, ZpodNetworkView } from "@/types"
 
+/** Same row style as the Components tab and DNS entries: 11 px uppercase headers, #45475a dividers */
+const ROW_STYLE = "[&_th]:text-[11px] [&_th]:font-medium [&_th]:uppercase [&_th]:tracking-[0.05em] [&_tr]:border-[#45475a]"
+
 interface ZpodNetworksCardProps {
   zpod: Zpod
   pool: string | null // the endpoint's zPod pool, e.g. "10.96.0.0/16"
@@ -262,7 +265,7 @@ export function ZpodNetworksCard({
         </CardHeader>
         <CardContent>
           {zpod.networks?.length > 0 ? (
-            <Table>
+            <Table className={ROW_STYLE}>
               <TableHeader>
                 <TableRow>
                   <TableHead>CIDR</TableHead>
@@ -337,7 +340,7 @@ export function ZpodNetworksCard({
             </div>
           </div>
           {isMaintainer && (
-            <span title={zcoreActive ? undefined : "zcore is not ACTIVE yet"}>
+            <span data-hint={zcoreActive ? undefined : "zcore is not ACTIVE yet"}>
               <Button
                 variant="outline"
                 size="sm"
@@ -380,7 +383,7 @@ export function ZpodNetworksCard({
             {/* Compact cells and no Kind column (the group headers say it), so the table fits a
                 laptop screen. Below 1340px the CIDR goes (the gateway carries the prefix) and the routing
                 badge moves into the Status cell. */}
-            <Table className="[&_td]:px-2.5 [&_td]:py-2 [&_td]:align-middle [&_th]:h-10 [&_th]:px-2.5">
+            <Table className={cn(ROW_STYLE, "[&_td]:px-2.5 [&_td]:py-2 [&_td]:align-middle [&_th]:h-10 [&_th]:px-2.5")}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
@@ -555,7 +558,7 @@ function NetworkRow({
     if (n.kind === "zpod") return <span className="text-muted-foreground">—</span>
     if (!features.masquerade)
       return (
-        <span className="text-muted-foreground" title={NEEDS_137}>
+        <span className="text-muted-foreground" data-hint={NEEDS_137}>
           n/a
         </span>
       )
@@ -579,7 +582,7 @@ function NetworkRow({
       id={anchorId}
       className={cn("transition-[background-color,box-shadow] duration-500", system && "text-muted-foreground", flash)}
     >
-      <TableCell className="min-w-[7.5rem] max-w-[16rem] font-mono [overflow-wrap:anywhere]">{n.name}</TableCell>
+      <TableCell className="min-w-[7.5rem] max-w-[16rem] font-mono font-semibold [overflow-wrap:anywhere]">{n.name}</TableCell>
       <TableCell className="whitespace-nowrap font-mono">
         {n.vlan_id === 0 ? <span className="font-sans text-xs text-muted-foreground">untagged</span> : n.vlan_id}
       </TableCell>

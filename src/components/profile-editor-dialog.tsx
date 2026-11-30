@@ -578,13 +578,16 @@ export function ProfileEditorDialog({
 
                               {/* vDisks */}
                               <div>
-                                <Label className="mb-1 flex items-center gap-1 text-[10px] text-muted-foreground">
-                                  <HardDrive className="h-2.5 w-2.5" /> vDisks (GB, comma-sep)
+                                <Label
+                                  className="mb-1 flex items-center gap-1 text-[10px] text-muted-foreground"
+                                  data-hint={isZcore ? "zcore's filer disk (Hard disk 2), 1024 GB when empty; the OS disk keeps its size" : "Sizes Hard disk 2 onward, in order; Hard disk 1 (the OS) keeps its size"}
+                                >
+                                  <HardDrive className="h-2.5 w-2.5" /> {isZcore ? "Filer disk (GB)" : "vDisks from disk 2 (GB, comma-sep)"}
                                 </Label>
                                 <Input
                                   className="h-7 text-xs"
                                   value={item.vdisks}
-                                  placeholder="e.g. 40, 800"
+                                  placeholder={isZcore ? "1024" : "e.g. 40, 800"}
                                   onChange={(e) =>
                                     updateItem(stepIdx, itemIdx, { vdisks: e.target.value })
                                   }

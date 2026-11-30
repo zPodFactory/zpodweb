@@ -16,3 +16,9 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   return <>{children}</>
 }
+
+/** A superadmin page: anyone else is sent to the dashboard (the API refuses its data anyway) */
+export function SuperadminOnly({ children }: { children: ReactNode }) {
+  const superadmin = useAuthStore((s) => s.user?.superadmin ?? false)
+  return superadmin ? <>{children}</> : <Navigate to="/" replace />
+}

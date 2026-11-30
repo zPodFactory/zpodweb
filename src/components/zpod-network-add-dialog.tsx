@@ -212,7 +212,7 @@ export function ZpodNetworkAddDialog({
             </div>
           ) : (
             <div className="flex items-start gap-2 rounded-md border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs text-blue-700 dark:text-blue-300">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#89b4fa]" />
               <span>
                 Masquerade is not available: this zPod runs zcore {zcoreVersion || "older than 13.7"}, and
                 masquerade needs zcore 13.7 (zboxapi 0.2.0). The network will route inside the zPod without
