@@ -24,6 +24,8 @@ it on every push. Preview a note with `python3 tools/release_notes.py X.Y.Z`.
 
 ## [Unreleased]
 
+## [0.99.0] — 2026-11-30
+
 The 1.0 candidate: every page reviewed and reworked. The Dashboard shows what needs
 attention, the zPods page has Table and List views, and a zPod's page is split into tabs
 with its usage and activity. A new Metrics page covers zPods, endpoints and the engine.
