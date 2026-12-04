@@ -35,6 +35,8 @@ it on every push. Preview a note with `python3 tools/release_notes.py X.Y.Z`.
   endpoint, its Destroy and Add Component are locked the same way, and component remove is hidden.
   A refused action shows zpodapi's message as is ("Endpoint X is in maintenance, please contact an
   administrator."), and the Dashboard lists the endpoint under Needs attention.
+- About: an "API docs" row under This instance links the factory's Swagger UI, ReDoc and
+  `openapi.json`, so the API reference is one click away instead of a URL to remember.
 
 ### Fixed
 
