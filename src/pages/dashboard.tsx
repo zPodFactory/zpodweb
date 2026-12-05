@@ -221,6 +221,7 @@ const KIND_LABEL: Record<string, string> = {
   endpoint_down: "Endpoint health",
   endpoint_partial: "Endpoint partly read",
   reboot_pending: "Factory",
+  endpoint_maintenance: "Maintenance",
 }
 const LINK_LABEL: Record<string, string> = {
   deploy_failed: "Activity",
@@ -231,6 +232,7 @@ const LINK_LABEL: Record<string, string> = {
   profile_not_ready: "Profiles",
   endpoint_down: "Endpoint",
   endpoint_partial: "Endpoint",
+  endpoint_maintenance: "Endpoint",
   reboot_pending: "Factory",
 }
 

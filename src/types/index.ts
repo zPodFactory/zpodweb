@@ -60,6 +60,8 @@ export interface Endpoint {
   id: number
   name: string
   description: string
+  /** ACTIVE, MAINTENANCE (zpodapi refuses new zPods, destroys, component, disk, global
+   *  routing and enet changes on it) or DELETED */
   status: string
 }
 

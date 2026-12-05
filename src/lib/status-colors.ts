@@ -39,6 +39,7 @@ function statusTone(status: string): keyof typeof STATUS_TONES {
     case "IN_PROGRESS":
       return "blue"
     case "PENDING":
+    case "MAINTENANCE":
       return "yellow"
     case "DELETING":
     case "DELETED":

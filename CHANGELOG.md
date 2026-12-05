@@ -24,6 +24,23 @@ it on every push. Preview a note with `python3 tools/release_notes.py X.Y.Z`.
 
 ## [Unreleased]
 
+### Added
+
+- Endpoint maintenance (needs zpodcore with the `MAINTENANCE` endpoint status): a superadmin
+  puts an endpoint in maintenance, or ends it, from its page (Maintenance / End maintenance, with a
+  confirmation), as `zcli endpoint maintenance on|off` does. Its yellow MAINTENANCE status explains
+  on hover what it blocks, and the endpoint page says it too. When every endpoint is in
+  maintenance, the zPods page's Create is locked (dimmed yellow, a lock, the same hover card);
+  otherwise zPod create greys that endpoint out. A zPod on it shows a notice linking to the
+  endpoint, its Destroy and Add Component are locked the same way, and component remove is hidden.
+  A refused action shows zpodapi's message as is ("Endpoint X is in maintenance, please contact an
+  administrator."), and the Dashboard lists the endpoint under Needs attention.
+
+### Fixed
+
+- Destroying a zPod, and a create refused for another reason than a name conflict or bad input,
+  now show zpodapi's message instead of a bare "Failed", so a refusal says why.
+
 ## [0.99.0] — 2026-11-30
 
 The 1.0 candidate: every page reviewed and reworked. The Dashboard shows what needs
