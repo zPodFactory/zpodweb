@@ -3,12 +3,12 @@ import axios from "axios"
 import { useApi } from "@/hooks/use-api"
 import { usePolling } from "@/hooks/use-polling"
 import { useSort } from "@/hooks/use-sort"
-import { cn } from "@/lib/utils"
+import { apiErrorDetail, cn } from "@/lib/utils"
 import { useAuthStore } from "@/stores/auth-store"
 import { Card, CardContent } from "@/components/ui/card"
 import { EndpointUsage } from "@/components/endpoint-usage"
 import { Badge } from "@/components/ui/badge"
-import { StatusBadge } from "@/components/status-badge"
+import { EndpointStatusBadge } from "@/components/endpoint-maintenance"
 import { timeAgo } from "@/lib/zpod-utils"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -42,6 +42,7 @@ import {
   CheckCircle2,
   XCircle,
   ArrowLeft,
+  Wrench,
 } from "lucide-react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router"
 import { PageTabs } from "@/components/page-tabs"
@@ -661,7 +662,7 @@ export function EndpointsPage() {
                       <Link to={`/endpoints/${ep.id}`} className="text-lg font-semibold hover:underline">
                         {ep.name}
                       </Link>
-                      <StatusBadge status={ep.status} />
+                      <EndpointStatusBadge ep={ep} />
                       <span className="text-[13px] text-muted-foreground">
                         {ep.description || `${ep.endpoints.compute.driver} · ${ep.endpoints.network.driver}`}
                         {summary.get(ep.id)?.hosts ? ` · ${summary.get(ep.id)!.hosts} hosts` : ""}                      </span>
@@ -704,7 +705,7 @@ type EndpointTab = (typeof ENDPOINT_TABS)[number]["key"]
 export function EndpointDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { deleteEndpoint, fetchEndpointPermissions, fetchUsers, fetchPermissionGroups } = useApi()
+  const { deleteEndpoint, setEndpointStatus, fetchEndpointPermissions, fetchUsers, fetchPermissionGroups } = useApi()
   const { endpoints, zpods, summary, loading, reload, isSuperadmin } = useEndpointsData()
   const tabs = ENDPOINT_TABS.filter((t) => isSuperadmin || (t.key !== "usage" && t.key !== "permissions"))
   const [tab, setTab] = useTabParam<EndpointTab>(tabs)
@@ -716,7 +717,25 @@ export function EndpointDetailPage() {
   const [editTarget, setEditTarget] = useState<EndpointFull | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<EndpointFull | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [maintenanceConfirm, setMaintenanceConfirm] = useState(false)
+  const [switching, setSwitching] = useState(false)
   const ep = endpoints.find((e) => String(e.id) === id)
+
+  async function handleMaintenance() {
+    if (!ep) return
+    const to = ep.status === "MAINTENANCE" ? "ACTIVE" : "MAINTENANCE"
+    setSwitching(true)
+    try {
+      await setEndpointStatus(ep.id, to)
+      toast.success(to === "MAINTENANCE" ? `${ep.name} is in maintenance` : `${ep.name} is out of maintenance`)
+      reload()
+    } catch (err) {
+      toast.error("Failed to change maintenance", { description: apiErrorDetail(err) })
+    } finally {
+      setSwitching(false)
+      setMaintenanceConfirm(false)
+    }
+  }
 
   const loadAccess = useCallback(() => {
     if (!isSuperadmin || !id) return
@@ -766,16 +785,31 @@ export function EndpointDetailPage() {
                 <ArrowLeft className="h-4 w-4" />
               </Link>
               <h1 className="text-2xl font-bold tracking-tight">{ep.name}</h1>
-              <StatusBadge status={ep.status} />
+              <EndpointStatusBadge ep={ep} />
               {isSuperadmin && <HealthLine h={sum?.health} />}
             </div>
             {ep.description && <p className="pl-7 text-sm text-muted-foreground">{ep.description}</p>}
+            {ep.status === "MAINTENANCE" && (
+              <p role="status" className="pl-7 text-sm text-[#f9e2af]">
+                In maintenance: new zPods, destroys, component, disk, global routing and enet changes on this endpoint are
+                refused, for superadmins too, until maintenance is turned off. Runs already started keep going.
+              </p>
+            )}
           </div>
           {isSuperadmin && (
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setEditTarget(ep)}>
                 <KeyRound className="h-3.5 w-3.5" />
                 Verify &amp; update passwords
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className={cn("gap-1.5", ep.status === "MAINTENANCE" && "border-[#f9e2af]/40 text-[#f9e2af]")}
+                onClick={() => setMaintenanceConfirm(true)}
+              >
+                <Wrench className="h-3.5 w-3.5" />
+                {ep.status === "MAINTENANCE" ? "End maintenance" : "Maintenance"}
               </Button>
               <DeleteEndpointButton ep={ep} epZpods={epZpods} onDelete={setDeleteTarget} />
             </div>
@@ -854,6 +888,22 @@ export function EndpointDetailPage() {
           onSaveComplete={reload}
         />
       )}
+
+      <ConfirmationDialog
+        open={maintenanceConfirm}
+        onOpenChange={setMaintenanceConfirm}
+        title={ep.status === "MAINTENANCE" ? `End maintenance on ${ep.name}` : `Put ${ep.name} in maintenance`}
+        description={
+          ep.status === "MAINTENANCE"
+            ? "New zPods, destroys, component, disk, global routing and enet changes on this endpoint are allowed again."
+            : "New zPods, destroys, component, disk, global routing and enet changes on this endpoint are refused for everyone, superadmins included, until you end it. Runs already started finish; local networks, storage and NFS keep working."
+        }
+        onConfirm={handleMaintenance}
+        loading={switching}
+        confirmText={ep.status === "MAINTENANCE" ? "End maintenance" : "Start maintenance"}
+        destructive={false}
+        icon={<Wrench className="h-4 w-4" />}
+      />
 
       <ConfirmationDialog
         open={!!deleteTarget}

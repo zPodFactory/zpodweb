@@ -358,6 +358,15 @@ export function useApi() {
     [getClient]
   )
 
+  const setEndpointStatus = useCallback(
+    async (id: number, status: "ACTIVE" | "MAINTENANCE"): Promise<EndpointFull> => {
+      const client = getClient()
+      const { data } = await client.patch<EndpointFull>(`/endpoints/${id}`, { status })
+      return data
+    },
+    [getClient]
+  )
+
   const deleteEndpoint = useCallback(
     async (id: number): Promise<void> => {
       const client = getClient()
@@ -1235,6 +1244,7 @@ export function useApi() {
     fetchEndpoints,
     createEndpoint,
     updateEndpointPasswords,
+    setEndpointStatus,
     deleteEndpoint,
     getUploadedFileSize,
     uploadComponentChunk,

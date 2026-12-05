@@ -34,6 +34,7 @@ import { Loader2, Cpu, Network, ChevronRight } from "lucide-react"
 import { ProfileTrunk } from "@/components/profile-trunk"
 import { flattenProfileItems } from "@/lib/profile-utils"
 import { useAuthStore } from "@/stores/auth-store"
+import { apiErrorDetail } from "@/lib/utils"
 import type {
   Profile,
   EndpointFull,
@@ -154,7 +155,8 @@ export function ZpodCreateDialog({
 
   const username = useAuthStore((s) => s.user?.username ?? "")
 
-  const activeEndpoints = endpoints.filter((ep) => ep.status === "ACTIVE")
+  // In maintenance stays listed, greyed out: zpodapi refuses a new zPod on it
+  const activeEndpoints = endpoints.filter((ep) => ep.status !== "DELETED")
 
   // Load data when dialog opens
   useEffect(() => {
@@ -188,9 +190,9 @@ export function ZpodCreateDialog({
           )
           if (match) setProfileName(match.name)
         }
-        // Auto-select if exactly one active endpoint
-        const active = e.filter((ep) => ep.status === "ACTIVE")
-        if (active.length === 1) {
+        // Auto-select if exactly one active endpoint, unless it is in maintenance
+        const active = e.filter((ep) => ep.status !== "DELETED")
+        if (active.length === 1 && active[0].status === "ACTIVE") {
           setEndpointId(String(active[0].id))
         }
       })
@@ -237,7 +239,7 @@ export function ZpodCreateDialog({
           description: axiosErr.response.data?.detail ?? "Check name, endpoint, or profile",
         })
       } else {
-        toast.error("Failed to create zpod", { description: msg })
+        toast.error("Failed to create zpod", { description: apiErrorDetail(err) ?? msg })
       }
     } finally {
       setCreating(false)
@@ -371,6 +373,12 @@ export function ZpodCreateDialog({
               )
             })()}
 
+            {activeEndpoints.length === 1 && activeEndpoints[0].status === "MAINTENANCE" && (
+              <p className="text-sm text-[#f9e2af]">
+                Endpoint {activeEndpoints[0].name} is in maintenance: new zPods are refused until an administrator ends it.
+              </p>
+            )}
+
             {/* Endpoint — only show if >1 active endpoint */}
             {activeEndpoints.length > 1 && (
               <div className="space-y-2">
@@ -383,8 +391,9 @@ export function ZpodCreateDialog({
                     {activeEndpoints.map((ep) => (
                       <HoverCard key={ep.id}>
                         <HoverCardTrigger asChild>
-                          <SelectItem value={String(ep.id)}>
+                          <SelectItem value={String(ep.id)} disabled={ep.status === "MAINTENANCE"}>
                             {ep.name}
+                            {ep.status === "MAINTENANCE" && <span className="text-[#f9e2af]"> · in maintenance</span>}
                           </SelectItem>
                         </HoverCardTrigger>
                         <HoverCardContent

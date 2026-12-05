@@ -39,7 +39,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "sonner"
 import { IconTooltip } from "@/components/icon-tooltip"
 import { Plus, Info, Trash2, Settings2, KeyRound, Search, Rows3, LayoutList, ArrowUpNarrowWide, ArrowDownWideNarrow } from "lucide-react"
-import type { Zpod, ZpodFootprint, Profile, ProfileItem } from "@/types"
+import type { Endpoint, Zpod, ZpodFootprint, Profile, ProfileItem } from "@/types"
 import { SELECTED_TILE, StatTile } from "@/components/stats/stat-tile"
 import { HintCard, StatHint } from "@/components/stats/stat-hint"
 import { heatScale } from "@/lib/heat"
@@ -58,10 +58,11 @@ import {
 } from "@/components/ui/hover-card"
 import { Progress } from "@/components/ui/progress"
 import { ZpodCreateDialog } from "@/components/zpod-create-dialog"
+import { MaintenanceButton } from "@/components/endpoint-maintenance"
 import { BuildProgressHoverContent } from "@/components/build-progress-hover"
 import { buildHoverRows, groupDeployedByUid } from "@/lib/build-progress"
 import { flattenProfileItems } from "@/lib/profile-utils"
-import { cn, copyToClipboard, formatDateTime } from "@/lib/utils"
+import { apiErrorDetail, cn, copyToClipboard, formatDateTime } from "@/lib/utils"
 
 
 
@@ -292,6 +293,8 @@ export function ZpodsPage() {
   const buildCard = useRowHoverCard("[data-zpod-networks], [data-zpod-card]")
 
   const [endpointCount, setEndpointCount] = useState<number | null>(null)
+  // every active endpoint in maintenance: Create is blocked, with the names on hover
+  const [blockedBy, setBlockedBy] = useState<Endpoint[]>([])
 
   const columnDefaults = useMemo<Record<ColumnKey, boolean>>(() => ({
     profile: true,
@@ -349,6 +352,8 @@ export function ZpodsPage() {
         setZpods(z)
         setProfiles(p)
         setEndpointCount(eps.length)
+        const live = eps.filter((e) => e.status !== "DELETED")
+        setBlockedBy(live.length && live.every((e) => e.status === "MAINTENANCE") ? live : [])
         setT0ByEndpoint(new Map(eps.map((e) => [e.id, e.endpoints.network.t0])))
       })
       .catch(() => toast.error("Failed to fetch zpods"))
@@ -387,8 +392,8 @@ export function ZpodsPage() {
       toast.success(`Destroying zpod "${destroyTarget.name}"`)
       setDestroyTarget(null)
       loadAll()
-    } catch {
-      toast.error(`Failed to destroy zpod "${destroyTarget.name}"`)
+    } catch (err) {
+      toast.error(`Failed to destroy zpod "${destroyTarget.name}"`, { description: apiErrorDetail(err) })
     } finally {
       setDestroying(false)
     }
@@ -470,10 +475,14 @@ export function ZpodsPage() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button size="sm" onClick={() => setShowCreate(true)}>
-            <Plus className="mr-1 h-3 w-3" />
-            Create
-          </Button>
+          {blockedBy.length ? (
+            <MaintenanceButton endpoints={blockedBy} label="Create" />
+          ) : (
+            <Button size="sm" onClick={() => setShowCreate(true)}>
+              <Plus className="mr-1 h-3 w-3" />
+              Create
+            </Button>
+          )}
         </div>
       </div>
 

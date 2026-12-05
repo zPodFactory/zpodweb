@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { EndpointLink, OwnerLinks, ProfileLink } from "@/components/entity-links"
-import { useNavigate, useParams } from "react-router"
+import { Link, useNavigate, useParams } from "react-router"
 import { useApi } from "@/hooks/use-api"
 import { VlanBadge } from "@/components/vlan-badge"
 import { CopyChip, ZpodComponentsTable } from "@/components/zpod-components-table"
@@ -80,6 +80,7 @@ import type {
 } from "@/types"
 import { ZpodPermission as ZpodPermissionEnum } from "@/types"
 import { AddComponentDialog } from "@/components/add-component-dialog"
+import { MaintenanceButton } from "@/components/endpoint-maintenance"
 import { ElapsedTime } from "@/components/elapsed-time"
 import { flattenProfileItems } from "@/lib/profile-utils"
 import { zpodBuildPct, zpodSetupStatus } from "@/lib/zpod-utils"
@@ -723,8 +724,8 @@ export function ZpodDetailPage() {
       await deleteZpod(zpod.id)
       toast.success(`Destroying zpod "${zpod.name}"`)
       navigate("/zpods")
-    } catch {
-      toast.error(`Failed to destroy zpod "${zpod.name}"`)
+    } catch (err) {
+      toast.error(`Failed to destroy zpod "${zpod.name}"`, { description: apiErrorDetail(err) })
     } finally {
       setDestroying(false)
       setShowDestroy(false)
@@ -936,6 +937,8 @@ export function ZpodDetailPage() {
 
   // Resolve endpoint details
   const endpointFull = endpoints.find((ep) => ep.id === zpod.endpoint?.id)
+  // zpodapi refuses destroy, component, disk and global routing changes on it (503)
+  const inMaintenance = zpod.endpoint?.status === "MAINTENANCE"
   const zcoreComp = zpod.components?.find(
     (c) => extractComponentType(c.component.component_uid) === "zcore"
   )
@@ -1091,18 +1094,26 @@ export function ZpodDetailPage() {
         </div>
         <div className="flex items-center gap-2">
           {zpod.password && <CopyPasswordButton value={zpod.password} />}
-          {isMaintainer && (
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => setShowDestroy(true)}
-            >
-              <Trash2 className="mr-1 h-3 w-3" />
-              Destroy
-            </Button>
-          )}
+          {isMaintainer &&
+            (inMaintenance ? (
+              <MaintenanceButton endpoints={zpod.endpoint ? [zpod.endpoint] : []} label="Destroy" />
+            ) : (
+              <Button variant="destructive" size="sm" onClick={() => setShowDestroy(true)}>
+                <Trash2 className="mr-1 h-3 w-3" />
+                Destroy
+              </Button>
+            ))}
         </div>
       </div>
+
+      {inMaintenance && (
+        <div role="status" className="rounded-md border border-[#f9e2af]/40 bg-[#f9e2af]/10 px-3 py-2 text-sm text-[#f9e2af]">
+          Endpoint {zpod.endpoint?.name} is in maintenance: destroy, component, disk and global routing changes are
+          refused until an administrator ends the maintenance on the{" "}
+          <Link to={`/endpoints/${zpod.endpoint?.id}`} className="underline underline-offset-2">endpoint's page</Link>. Local networks,
+          storage and NFS keep working.
+        </div>
+      )}
 
       <PageTabs
         tabs={ZPOD_TABS.map((t) =>
@@ -1405,17 +1416,15 @@ export function ZpodDetailPage() {
                     </Badge>
                   )}
                 </CardTitle>
-                {isMaintainer && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-1.5"
-                    onClick={() => setShowAddComponent(true)}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add Component
-                  </Button>
-                )}
+                {isMaintainer &&
+                  (inMaintenance ? (
+                    <MaintenanceButton endpoints={zpod.endpoint ? [zpod.endpoint] : []} label="Add Component" />
+                  ) : (
+                    <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setShowAddComponent(true)}>
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Component
+                    </Button>
+                  ))}
               </div>
             </CardHeader>
             <CardContent>
@@ -1423,7 +1432,7 @@ export function ZpodDetailPage() {
                 <ZpodComponentsTable
                   components={zpod.components}
                   password={zpod.password ?? null}
-                  canRemove={isMaintainer}
+                  canRemove={isMaintainer && !inMaintenance}
                   onRemove={setDeleteCompTarget}
                 />
               ) : (
