@@ -155,6 +155,19 @@ function RuntimePanels() {
           </CardHeader>
           <CardContent>
             <Row label="API">{target?.url}</Row>
+            {target?.url && (
+              <Row label="API docs">
+                {[
+                  ["Swagger UI", "/docs"],
+                  ["ReDoc", "/redoc"],
+                  ["openapi.json", "/openapi.json"],
+                ].map(([text, path]) => (
+                  <a key={path} href={target.url.replace(/\/+$/, "") + path} target="_blank" rel="noreferrer" className="text-[#89b4fa] underline-offset-2 hover:underline">
+                    {text}
+                  </a>
+                ))}
+              </Row>
+            )}
             {st?.hostname && <Row label="Appliance">{st.hostname}</Row>}
             <Row label="Installed">
               {st?.installed_at ? formatDateTime(st.installed_at) : "—"}
