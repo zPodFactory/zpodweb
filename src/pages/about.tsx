@@ -3,7 +3,7 @@ import { Link } from "react-router"
 import { toast } from "sonner"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Copy } from "lucide-react"
+import { Bot, Copy } from "lucide-react"
 import { useApi } from "@/hooks/use-api"
 import { CopyCommand } from "@/components/copy-command"
 import { useAuthStore } from "@/stores/auth-store"
@@ -234,6 +234,33 @@ function RuntimePanels() {
               </div>
             ))}
             <p className="text-[11px] text-muted-foreground">Pinned to this server's version; URL and your own token pre-filled (token masked on screen, copied in full).</p>
+            {/* the skill connects with the zcli factory added above (or the same URL + token), so it sits here; the whole panel is the link, like the link cards below */}
+            <a
+              href="https://github.com/zPodFactory/zpodcore/blob/main/skills/README.md"
+              target="_blank"
+              rel="noreferrer"
+              className="!mt-3 flex gap-3 rounded-lg bg-[#1e1e2e] px-3 py-2.5 ring-1 ring-[#cba6f7]/20"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#cba6f7]/15 text-[#cba6f7]">
+                <Bot className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 flex-1 space-y-1.5">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-foreground">AI agent skill</span>
+                  <span className="text-xs text-[#89b4fa]">install guide →</span>
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  Lets an AI agent drive this factory as you, with zcli once it is connected above, or through the API. It asks before anything destructive.
+                </span>
+                <span className="flex flex-wrap gap-1.5">
+                  {["Claude Code", "opencode", "pi", "any agent"].map((h) => (
+                    <span key={h} className="rounded bg-[#313244] px-1.5 py-px font-mono text-[11px] text-[#cdd6f4]">
+                      {h}
+                    </span>
+                  ))}
+                </span>
+              </span>
+            </a>
           </CardContent>
         </Card>
       </div>

@@ -37,6 +37,10 @@ it on every push. Preview a note with `python3 tools/release_notes.py X.Y.Z`.
   administrator."), and the Dashboard lists the endpoint under Needs attention.
 - About: an "API docs" row under This instance links the factory's Swagger UI, ReDoc and
   `openapi.json`, so the API reference is one click away instead of a URL to remember.
+- About: the zcli quick start card ends with an "AI agent skill" panel that links the install
+  guide of zpodcore's `skills/zpodfactory` (after zpodcore 0.99.0), the skill that lets Claude
+  Code, opencode, pi or any agent drive the factory as you. It sits next to the zcli factory and
+  token it connects with, so an AI agent user finds it where they set up zcli.
 
 ### Fixed
 
