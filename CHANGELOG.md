@@ -46,6 +46,9 @@ it on every push. Preview a note with `python3 tools/release_notes.py X.Y.Z`.
 
 - Destroying a zPod, and a create refused for another reason than a name conflict or bad input,
   now show zpodapi's message instead of a bare "Failed", so a refusal says why.
+- The Prefect links (a zPod's activity "Open in Prefect", Metrics' "Prefect UI ↗", the failed
+  deploys' runs) open Prefect's new UI under `/v2` from Prefect 3.8 on, where it is the default:
+  Prefect only redirects its bare root there, so a run's page without `/v2` opened the old UI.
 
 ## [0.99.0] — 2026-11-30
 
