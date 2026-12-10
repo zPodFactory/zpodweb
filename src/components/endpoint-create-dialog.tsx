@@ -150,7 +150,7 @@ export function EndpointCreateDialog({
     if (octets.some((o) => o > 255)) return { valid: false as const, tooSmall: false, hostBits: false }
     const ip = ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0
     const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0
-    if ((ip & mask) !== ip) return { valid: false as const, tooSmall: false, hostBits: true }
+    if (((ip & mask) >>> 0) !== ip) return { valid: false as const, tooSmall: false, hostBits: true }
     return { valid: true as const, prefix, zpodCapacity: Math.pow(2, 24 - prefix) }
   })()
 
