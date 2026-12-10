@@ -1111,7 +1111,7 @@ export function useApi() {
 
   const fetchAbout = useCallback(async (): Promise<AboutInfo> => {
     const { data } = await getClient().get<AboutInfo>("/stats/about")
-    setReportedPrefectUi(data.prefect_ui_url)
+    setReportedPrefectUi(data.prefect_ui_url, data.prefect)
     return data
   }, [getClient])
 
