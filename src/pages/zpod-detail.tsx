@@ -18,13 +18,7 @@ import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { SearchPicker } from "@/components/search-picker"
 import {
   Dialog,
   DialogContent,
@@ -1574,24 +1568,19 @@ export function ZpodDetailPage() {
               <Label className="text-xs">
                 {permAddTarget?.kind === "user" ? "User" : "Group"}
               </Label>
-              <Select value={permAddSelection} onValueChange={setPermAddSelection}>
-                <SelectTrigger>
-                  <SelectValue
-                    placeholder={
-                      addCandidates.length === 0
-                        ? `No ${permAddTarget?.kind === "user" ? "users" : "groups"} available`
-                        : `Select a ${permAddTarget?.kind === "user" ? "user" : "group"}`
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {addCandidates.map((c) => (
-                    <SelectItem key={c.id} value={String(c.id)}>
-                      {c.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchPicker
+                options={addCandidates.map((c) => ({ value: String(c.id), label: c.label }))}
+                value={permAddSelection}
+                onChange={setPermAddSelection}
+                placeholder={
+                  addCandidates.length === 0
+                    ? `No ${permAddTarget?.kind === "user" ? "users" : "groups"} available`
+                    : `Select a ${permAddTarget?.kind === "user" ? "user" : "group"}`
+                }
+                noun={permAddTarget?.kind === "user" ? "user" : "group"}
+                empty={`No ${permAddTarget?.kind === "user" ? "users" : "groups"} available`}
+                ariaLabel={permAddTarget?.kind === "user" ? "User" : "Group"}
+              />
             </div>
           </div>
           <DialogFooter>

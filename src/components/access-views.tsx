@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react"
 import { Link } from "react-router"
 import { ShieldCheck, Users } from "lucide-react"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SearchPicker, type PickerOption } from "@/components/search-picker"
 import { StatHint } from "@/components/stats/stat-hint"
 import { HintTree } from "@/components/tree-trunk"
 import { endpointRights, groupRights, sourceLabel, whyNot, zpodRights, type AccessGraph, type Right, type Source } from "@/lib/access"
@@ -53,50 +54,28 @@ type Who = string
 
 export function WhoSelect({ graph, value, onChange, all = false }: { graph: AccessGraph; value: Who; onChange: (v: Who) => void; all?: boolean }) {
   const id = Number(value.slice(2))
-  const label =
-    value === "users"
-      ? "All users"
-      : value === "groups"
-        ? "All groups"
-        : value.startsWith("g:")
-          ? `group ${graph.groups.find((g) => g.id === id)?.name ?? ""}`
-          : graph.users.find((u) => u.id === id)?.username
+  const options: PickerOption[] = [
+    ...(all
+      ? [
+          { value: "users", label: "All users" },
+          { value: "groups", label: "All groups" },
+        ]
+      : []),
+    ...graph.users.map((u) => ({ value: `u:${u.id}`, label: u.username, group: "Users" })),
+    ...graph.groups.map((g) => ({ value: `g:${g.id}`, label: g.name, group: "Groups" })),
+  ]
   return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="h-8 w-auto text-xs" aria-label="User or group">
-        <SelectValue>{label}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {all && (
-          <>
-            <SelectItem value="users">All users</SelectItem>
-            <SelectItem value="groups">All groups</SelectItem>
-            <SelectSeparator />
-          </>
-        )}
-        <SelectGroup>
-          <SelectLabel>Users</SelectLabel>
-          {graph.users.map((u) => (
-            <SelectItem key={u.id} value={`u:${u.id}`}>
-              {u.username}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-        {graph.groups.length > 0 && (
-          <>
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectLabel>Groups</SelectLabel>
-              {graph.groups.map((g) => (
-                <SelectItem key={g.id} value={`g:${g.id}`}>
-                  {g.name}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </>
-        )}
-      </SelectContent>
-    </Select>
+    <SearchPicker
+      options={options}
+      value={value}
+      onChange={onChange}
+      display={value.startsWith("g:") ? `group ${graph.groups.find((g) => g.id === id)?.name ?? ""}` : undefined}
+      placeholder="Select a user or group"
+      noun="user or group"
+      nouns="users and groups"
+      compact
+      ariaLabel="User or group"
+    />
   )
 }
 
@@ -193,19 +172,14 @@ export function ZpodsMatrix({ graph }: { graph: AccessGraph }) {
             ))}
           </SelectContent>
         </Select>
-        <Select value={owner} onValueChange={setOwner}>
-          <SelectTrigger className="h-8 w-auto text-xs" aria-label="Owner">
-            <SelectValue>{owner === "ALL" ? "All owners" : graph.users.find((u) => String(u.id) === owner)?.username}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ALL">All owners</SelectItem>
-            {users.map((u) => (
-              <SelectItem key={u.id} value={String(u.id)}>
-                {u.username}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchPicker
+          options={[{ value: "ALL", label: "All owners" }, ...users.map((u) => ({ value: String(u.id), label: u.username }))]}
+          value={owner}
+          onChange={setOwner}
+          noun="owner"
+          compact
+          ariaLabel="Owner"
+        />
         <Legend />
       </div>
       {zpods.length === 0 ? (
