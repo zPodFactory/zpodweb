@@ -42,6 +42,15 @@ it on every push. Preview a note with `python3 tools/release_notes.py X.Y.Z`.
   Code, opencode, pi or any agent drive the factory as you. It sits next to the zcli factory and
   token it connects with, so an AI agent user finds it where they set up zcli.
 
+### Changed
+
+- zPod create: the Profile field has a search box. Type part of a name (several words narrow it
+  further), move with ↑↓ and pick with ↵, so a long profile list no longer means scrolling. The
+  hover card beside each profile is gone; the topology preview below the field shows the picked
+  profile's components.
+- Components: the Profiles count opens its list of profiles from anywhere in its cell, not only
+  over the number itself, so the hover card no longer needs a precise aim.
+
 ### Fixed
 
 - Destroying a zPod, and a create refused for another reason than a name conflict or bad input,
@@ -52,6 +61,9 @@ it on every push. Preview a note with `python3 tools/release_notes.py X.Y.Z`.
 - Endpoint create: a network whose first octet is 128 or more (`172.31.128.0/17`,
   `192.168.0.0/16`) is accepted instead of refused as "Host bits set": the live check compared
   the address with a signed JavaScript bitmask, which never matched above 127.
+- Profile create: the mandatory zcore step starts on the newest enabled zcore instead of the
+  oldest, and the zcore versions sort by number (13.10 after 13.7), so a new profile picks up a
+  freshly enabled zcore without changing it by hand.
 
 ## [0.99.0] — 2026-11-30
 

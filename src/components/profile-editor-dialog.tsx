@@ -35,6 +35,7 @@ import {
   Ungroup,
 } from "lucide-react"
 import { extractComponentType, getComponentHex, componentStyles } from "@/lib/component-colors"
+import { compareVersions } from "@/lib/versions"
 import type { ComponentFull, ComponentNetworkSpec, Profile, ProfileItemCreate } from "@/types"
 import { ComponentPlacementFields, HostIdLabel } from "@/components/component-placement-fields"
 
@@ -211,14 +212,14 @@ export function ProfileEditorDialog({
 
   const componentOptions = useMemo(() => getComponentOptions(components), [components])
 
-  // Zcore options for the mandatory first step
+  // Zcore options for the mandatory first step, oldest to newest (numeric: zcore-13.10 after zcore-13.7)
   const zcoreUids = useMemo(
     () =>
       components
         .filter((c) => c.status === "ACTIVE" && extractComponentType(c.component_uid) === "zcore")
         .map((c) => c.component_uid)
         .filter((v, i, a) => a.indexOf(v) === i)
-        .sort(),
+        .sort(compareVersions),
     [components]
   )
 
@@ -242,8 +243,8 @@ export function ProfileEditorDialog({
         setSteps(profileToSteps(profile.profile))
       } else {
         setName("")
-        // Always start with zcore as first step
-        const defaultZcore = zcoreUids[0] ?? "zcore"
+        // Always start with zcore as first step: the newest enabled one
+        const defaultZcore = zcoreUids.at(-1) ?? "zcore"
         setSteps([{ id: uid(), items: [newItem(defaultZcore)] }])
       }
       setExpandedStep(null)
