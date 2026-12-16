@@ -32,6 +32,7 @@ export function SearchPicker({
   compact = false,
   ariaLabel,
   className,
+  optionClassName,
 }: {
   options: PickerOption[]
   value: string
@@ -50,6 +51,8 @@ export function SearchPicker({
   ariaLabel?: string
   /** Extra classes for the closed field */
   className?: string
+  /** Extra classes for each option of the list ("font-mono text-xs" for component uids) */
+  optionClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
@@ -153,7 +156,7 @@ export function SearchPicker({
                   data-index={i}
                   onMouseMove={() => setActive(i)}
                   onClick={() => pick(o)}
-                  className={cn("relative flex cursor-default select-none items-center gap-3 rounded-sm py-1.5 pl-8 pr-2 text-sm", i === active && "bg-accent text-accent-foreground")}
+                  className={cn("relative flex cursor-default select-none items-center gap-3 rounded-sm py-1.5 pl-8 pr-2 text-sm", optionClassName, i === active && "bg-accent text-accent-foreground")}
                 >
                   {o.value === value && <Check className="absolute left-2 h-4 w-4" />}
                   <span className="min-w-0 truncate">{o.label}</span>

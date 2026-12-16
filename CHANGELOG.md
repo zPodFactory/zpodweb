@@ -48,10 +48,11 @@ it on every push. Preview a note with `python3 tools/release_notes.py X.Y.Z`.
   further), move with ↑↓ and pick with ↵, so a long profile list no longer means scrolling. The
   hover card beside each profile is gone; the topology preview below the field shows the picked
   profile's components.
-- The user, group and profile lists have the same search box as zPod create's Profile: on Access
-  (Grants, Endpoints matrix and Access Map's user or group, zPods matrix's owner, a group's Add
-  member), in the add user or group dialogs of a zPod's and an endpoint's permissions, and in the
-  zPods page's profile filter. Users and groups keep their headings while filtered.
+- The user, group, profile and component lists have the same search box as zPod create's Profile: on
+  Access (Grants, Endpoints matrix and Access Map's user or group, zPods matrix's owner, a group's
+  Add member), in the add user or group dialogs of a zPod's and an endpoint's permissions, in the
+  zPods page's profile filter, and in a zPod's Add Component, whose enabled components keep their
+  type and version headings ("esxi 8.x") while filtered, as users and groups keep theirs.
 - Components: the Profiles count opens its list of profiles from anywhere in its cell, not only
   over the number itself, so the hover card no longer needs a precise aim.
 
