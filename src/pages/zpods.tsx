@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { SearchPicker } from "@/components/search-picker"
 import { SortableHead } from "@/components/sortable-head"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "sonner"
@@ -327,7 +328,7 @@ export function ZpodsPage() {
 
   // The filters in the toolbar, the same for the table and the list
   const listFilters = [
-    { label: "Profile", value: profileFilter, onChange: setProfileFilter, options: allProfiles },
+    { label: "Profile", value: profileFilter, onChange: setProfileFilter, options: allProfiles, searchable: true },
     { label: "Endpoint", value: endpointFilter, onChange: setEndpointFilter, options: allEndpoints },
     { label: "Owner", value: ownerFilter, onChange: setOwnerFilter, options: allOwners },
   ]
@@ -549,7 +550,20 @@ export function ZpodsPage() {
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {listFilters.map((f) =>
-            f.options.length > 1 ? (
+            f.options.length <= 1 ? null : f.searchable ? (
+              // a long list (profiles): the same picker with a search box as zPod create's Profile
+              <SearchPicker
+                key={f.label}
+                options={[{ value: "ALL", label: `All ${f.label.toLowerCase()}s` }, ...f.options.map((opt) => ({ value: opt, label: opt }))]}
+                value={f.value}
+                onChange={f.onChange}
+                display={f.value === "ALL" ? undefined : `${f.label}: ${f.value}`}
+                noun={f.label.toLowerCase()}
+                compact
+                ariaLabel={f.label}
+                className={cn("gap-1.5", f.value !== "ALL" && "border-[#89b4fa]/50 bg-[#89b4fa]/10")}
+              />
+            ) : (
               <Select key={f.label} value={f.value} onValueChange={f.onChange}>
                 <SelectTrigger
                   className={cn("h-8 w-auto gap-1.5 text-xs", f.value !== "ALL" && "border-[#89b4fa]/50 bg-[#89b4fa]/10")}
@@ -564,7 +578,7 @@ export function ZpodsPage() {
                   ))}
                 </SelectContent>
               </Select>
-            ) : null
+            )
           )}
           {/* One control: the focus ring goes around both parts, as each part's own would stop at
               the seam and run under the other */}

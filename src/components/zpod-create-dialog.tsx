@@ -32,6 +32,7 @@ import {
 import { toast } from "sonner"
 import { Loader2, Cpu, Network, ChevronRight } from "lucide-react"
 import { ProfileTrunk } from "@/components/profile-trunk"
+import { ProfilePicker } from "@/components/profile-picker"
 import { flattenProfileItems } from "@/lib/profile-utils"
 import { useAuthStore } from "@/stores/auth-store"
 import { apiErrorDetail } from "@/lib/utils"
@@ -45,42 +46,6 @@ interface ZpodCreateDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onCreateComplete: () => void
-}
-
-function ProfileHoverContent({ profile }: { profile: Profile }) {
-  const items = flattenProfileItems(profile.profile)
-  return (
-    <div className="space-y-2">
-      <p className="text-sm font-medium">{profile.name}</p>
-      <Separator />
-      <div className="max-h-48 overflow-y-auto">
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="text-muted-foreground">
-              <th className="text-left py-0.5 pr-2">Component</th>
-              <th className="text-left py-0.5 pr-2">Host</th>
-              <th className="text-right py-0.5 pr-2">vCPU</th>
-              <th className="text-right py-0.5">vMem</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item, idx) => (
-              <tr key={idx}>
-                <td className="py-0.5 pr-2">{item.component_uid}</td>
-                <td className="py-0.5 pr-2">{item.hostname ?? "—"}</td>
-                <td className="text-right py-0.5 pr-2">
-                  {item.vcpu ?? "—"}
-                </td>
-                <td className="text-right py-0.5">
-                  {item.vmem ?? "—"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
 }
 
 function EndpointHoverContent({ endpoint }: { endpoint: EndpointFull }) {
@@ -318,33 +283,7 @@ export function ZpodCreateDialog({
             {/* Profile */}
             <div className="space-y-2">
               <Label>Profile</Label>
-              <Select value={profileName} onValueChange={setProfileName}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a profile" />
-                </SelectTrigger>
-                <SelectContent>
-                  {profiles.map((p) => {
-                    const count = flattenProfileItems(p.profile).length
-                    return (
-                      <HoverCard key={p.id}>
-                        <HoverCardTrigger asChild>
-                          <SelectItem value={p.name}>
-                            {p.name} ({count} component
-                            {count !== 1 && "s"})
-                          </SelectItem>
-                        </HoverCardTrigger>
-                        <HoverCardContent
-                          side="right"
-                          align="start"
-                          className="min-w-80"
-                        >
-                          <ProfileHoverContent profile={p} />
-                        </HoverCardContent>
-                      </HoverCard>
-                    )
-                  })}
-                </SelectContent>
-              </Select>
+              <ProfilePicker profiles={profiles} value={profileName} onChange={setProfileName} />
             </div>
 
             {/* Profile topology preview */}

@@ -13,12 +13,11 @@ import { Label } from "@/components/ui/label"
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { SearchPicker } from "@/components/search-picker"
 import { Cpu, HardDrive, Loader2, MemoryStick, Network } from "lucide-react"
 import { extractComponentType, getComponentHex, componentStyles } from "@/lib/component-colors"
 import { ComponentPlacementFields, HostIdLabel, type PlacementValue } from "@/components/component-placement-fields"
@@ -87,6 +86,7 @@ export function AddComponentDialog({
   const [placement, setPlacement] = useState<PlacementValue>(NO_PLACEMENT)
 
   const groups = useMemo(() => getComponentGroups(components), [components])
+  const componentOptions = useMemo(() => groups.flatMap((g) => g.uids.map((uid) => ({ value: uid, label: uid, group: g.label }))), [groups])
 
   // Reset the form each time the dialog opens: adjusted during render, not in an effect,
   // so the stale values never paint.
@@ -151,31 +151,21 @@ export function AddComponentDialog({
           {/* Component selector (grouped) */}
           <div className="space-y-1.5">
             <Label>Component</Label>
-            <Select
+            {/* searchable: every enabled component, under its type and major version ("esxi 8.x") */}
+            <SearchPicker
+              options={componentOptions}
               value={componentUid}
-              onValueChange={(v) => {
+              onChange={(v) => {
                 if (extractComponentType(v) !== selectedType) setPlacement(NO_PLACEMENT)
                 setComponentUid(v)
               }}
-            >
-              <SelectTrigger className="text-xs font-mono">
-                <SelectValue placeholder="Select a component..." />
-              </SelectTrigger>
-              <SelectContent>
-                {groups.map((group) => (
-                  <SelectGroup key={group.label}>
-                    <SelectLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                      {group.label}
-                    </SelectLabel>
-                    {group.uids.map((uid) => (
-                      <SelectItem key={uid} value={uid} className="text-xs font-mono">
-                        {uid}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                ))}
-              </SelectContent>
-            </Select>
+              placeholder="Select a component..."
+              noun="component"
+              empty="No enabled components"
+              ariaLabel="Component"
+              className="font-mono text-xs"
+              optionClassName="font-mono text-xs"
+            />
           </div>
 
           {/* Version picker (once a component is selected) */}

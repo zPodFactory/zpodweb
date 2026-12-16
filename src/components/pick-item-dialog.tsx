@@ -9,13 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { SearchPicker } from "@/components/search-picker"
 import { Loader2 } from "lucide-react"
 
 export interface PickItem {
@@ -77,22 +71,15 @@ export function PickItemDialog({
         <div className="space-y-3 py-2">
           <div className="space-y-1.5">
             <Label className="text-xs">{label}</Label>
-            <Select value={selection} onValueChange={setSelection}>
-              <SelectTrigger>
-                <SelectValue
-                  placeholder={
-                    items.length === 0 ? `No ${itemName}s available` : `Select a ${itemName}`
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {items.map((item) => (
-                  <SelectItem key={item.id} value={String(item.id)}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchPicker
+              options={items.map((item) => ({ value: String(item.id), label: item.label }))}
+              value={selection}
+              onChange={setSelection}
+              placeholder={items.length === 0 ? `No ${itemName}s available` : `Select a ${itemName}`}
+              noun={itemName}
+              empty={`No ${itemName}s available`}
+              ariaLabel={label}
+            />
           </div>
         </div>
         <DialogFooter>

@@ -702,18 +702,22 @@ export function ComponentsPage() {
                         </StatHint>
                       )}
                     </TableCell>
-                    {isSuperadmin && <TableCell>
-                      {(() => {
+                    {isSuperadmin && (() => {
                         const names = profilesByComponent.get(comp.component_uid) ?? []
                         if (names.length === 0) {
                           return (
-                            <span className="text-[#89b4fa] underline-offset-2 hover:underline">0</span>
+                            <TableCell>
+                              <span className="text-[#89b4fa] underline-offset-2 hover:underline">0</span>
+                            </TableCell>
                           )
                         }
+                        // the whole cell opens the card, not just the number in it
                         return (
                           <HoverCard>
                             <HoverCardTrigger asChild>
-                              <span className="cursor-default text-[#89b4fa] underline-offset-2 hover:underline">{names.length}</span>
+                              <TableCell className="group cursor-default">
+                                <span className="text-[#89b4fa] underline-offset-2 group-hover:underline">{names.length}</span>
+                              </TableCell>
                             </HoverCardTrigger>
                             <HoverCardContent className="min-w-[200px] px-4 py-3 bg-[#11111b] border-[#45475a]" side="left">
                               <p className="text-sm font-bold text-zinc-100">
@@ -746,7 +750,6 @@ export function ComponentsPage() {
                           </HoverCard>
                         )
                       })()}
-                    </TableCell>}
                     {isSuperadmin && (
                       <TableCell>
                         <HoverCard>
